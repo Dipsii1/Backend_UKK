@@ -8,6 +8,83 @@ export class OrganizerRepository {
     return prisma.organizers.findFirst({ where: { user_id: userId } });
   }
 
+  async findCategories() {
+    return prisma.event_categories.findMany({
+      select: { id: true, name: true, slug: true },
+      orderBy: { name: "asc" },
+    });
+  }
+
+  async findCities() {
+    return prisma.cities.findMany({
+      select: {
+        id: true,
+        name: true,
+        province: { select: { id: true, name: true } },
+      },
+      orderBy: { name: "asc" },
+    });
+  }
+
+  async findProfileByOwnerId(userId: bigint) {
+    const organizer = await prisma.organizers.findFirst({
+      where: { user_id: userId },
+      include: {
+        documents: { select: { type: true } },
+        owner: { select: { email: true } },
+      },
+    });
+    if (!organizer) return null;
+    const docTypes = ["business_entity", "nib", "npwp", "pic_ktp"] as const;
+    const uploadedSet = new Set(organizer.documents.map((d: { type: string }) => d.type));
+    return {
+      public_id: organizer.public_id,
+      company_name: organizer.company_name,
+      slug: organizer.slug,
+      logo: organizer.logo,
+      email: organizer.email,
+      phone: organizer.phone,
+      website: organizer.website,
+      description: organizer.description,
+      address: organizer.address,
+      status: organizer.status,
+      verified_at: organizer.verified_at,
+      created_at: organizer.created_at,
+      account_email: organizer.owner.email,
+      documents: docTypes.map((type) => ({ type, uploaded: uploadedSet.has(type) })),
+    };
+  }
+
+  async findOrCreateVenue(data: { name: string; address?: string; city_id: bigint }) {
+    const existing = await prisma.venues.findFirst({
+      where: {
+        name: { equals: data.name, mode: "insensitive" },
+        city_id: data.city_id,
+      },
+    });
+    if (existing) return existing;
+    const baseSlug = data.name.toLowerCase().trim().replace(/[^\w\s-]/g, "").replace(/[\s_-]+/g, "-");
+    const slug = `${baseSlug || "venue"}-${Date.now().toString(36)}`;
+    return prisma.venues.create({
+      data: {
+        name: data.name,
+        address: data.address,
+        city_id: data.city_id,
+        slug,
+      },
+    });
+  }
+
+  async isSlugAvailable(slug: string, excludeId?: bigint) {
+    const count = await prisma.events.count({
+      where: {
+        slug,
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+      },
+    });
+    return count === 0;
+  }
+
   async findEvents(organizerId: bigint, page: number, limit: number) {
     const where = { organizer_id: organizerId };
     const [data, total] = await prisma.$transaction([
@@ -32,7 +109,7 @@ export class OrganizerRepository {
       where: { id, organizer_id: organizerId },
       include: {
         category: { select: { id: true, name: true, slug: true } },
-        venue: { select: { id: true, name: true } },
+        venue: { select: { id: true, name: true, city_id: true } },
         ticketTypes: true,
       },
     });

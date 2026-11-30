@@ -4,11 +4,18 @@ import { EVENT_DOCUMENT_TYPES } from "../../utils/document-storage.js";
 const optionalString = z.string().trim().min(1).optional();
 const optionalDate = z.coerce.date().optional();
 
-export const eventCreateSchema = z.object({
+export const venueCreateInlineSchema = z.object({
+  name: z.string().trim().min(1).max(255),
+  address: optionalString,
+  city_id: z.coerce.bigint().positive(),
+});
+
+const baseEventSchema = z.object({
   category_id: z.coerce.bigint().positive(),
-  venue_id: z.coerce.bigint().positive(),
+  venue_id: z.coerce.bigint().positive().optional(),
+  venue: venueCreateInlineSchema.optional(),
   title: z.string().trim().min(1).max(255),
-  slug: z.string().trim().min(1).max(255),
+  slug: z.string().trim().min(1).max(255).optional(),
   summary: optionalString,
   description: optionalString,
   banner: z.string().url().optional(),
@@ -23,7 +30,15 @@ export const eventCreateSchema = z.object({
   sales_end_at: optionalDate,
 });
 
-export const eventUpdateSchema = eventCreateSchema.partial();
+export const eventCreateSchema = baseEventSchema.refine(
+  (data) => data.venue_id !== undefined || data.venue !== undefined,
+  {
+    message: "Venue wajib diisi (venue_id atau detail venue)",
+    path: ["venue"],
+  }
+);
+
+export const eventUpdateSchema = baseEventSchema.partial();
 
 export const ticketCreateSchema = z.object({
   event_id: z.coerce.bigint().positive(),

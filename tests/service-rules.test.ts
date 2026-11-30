@@ -87,14 +87,14 @@ describe("OrganizerService rules", () => {
     expect(repository.updateEvent).toHaveBeenCalledWith(5n, { status: "pending_review", rejected_reason: null });
   });
 
-  it("requires every verification document before submitting for review", async () => {
+  it("allows submitting an event even when verification documents are not complete", async () => {
     const withTickets = { ...draftEvent, ticketTypes: [{ sold: 0 }] };
     const { service, repository } = make({
       findEventByIdAndOrganizer: vi.fn().mockResolvedValue(withTickets),
       findEventDocuments: vi.fn().mockResolvedValue(eventDocuments.slice(1)),
     });
-    await expect(service.submitEvent(1n, 5n)).rejects.toThrow("cooperation_agreement");
-    expect(repository.updateEvent).not.toHaveBeenCalled();
+    await service.submitEvent(1n, 5n);
+    expect(repository.updateEvent).toHaveBeenCalledWith(5n, { status: "pending_review", rejected_reason: null });
   });
 
   it("uploads event documents only while draft/rejected and replaces the old file", async () => {

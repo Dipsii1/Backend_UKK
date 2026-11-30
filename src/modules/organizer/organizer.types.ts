@@ -1,10 +1,17 @@
 import type { EVENT_DOCUMENT_TYPES } from "../../utils/document-storage.js";
 
+export type EventVenueInput = {
+  name: string;
+  address?: string;
+  city_id: bigint;
+};
+
 export type EventInput = {
   category_id: bigint;
-  venue_id: bigint;
+  venue_id?: bigint;
+  venue?: EventVenueInput;
   title: string;
-  slug: string;
+  slug?: string;
   summary?: string;
   description?: string;
   banner?: string;

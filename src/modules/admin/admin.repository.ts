@@ -19,9 +19,6 @@ export class AdminRepository {
       if (event.status !== "pending_review" || event.organizer.status !== "verified") {
         return { event: null, currentStatus: event.status, organizerStatus: event.organizer.status };
       }
-      if (event._count.documents < EVENT_DOCUMENT_TYPES.length) {
-        return { event: null, currentStatus: event.status, organizerStatus: event.organizer.status, missingDocuments: true };
-      }
 
       const updated = await tx.events.update({
         where: { id: eventId },
@@ -76,48 +73,6 @@ export class AdminRepository {
     });
   }
 
-  async findEvents(filters: EventQuery) {
-    const where: Prisma.eventsWhereInput = {
-      ...(filters.status ? { status: filters.status } : {}),
-      ...(filters.search
-        ? {
-            OR: [
-              { title: { contains: filters.search, mode: "insensitive" } },
-              { organizer: { company_name: { contains: filters.search, mode: "insensitive" } } },
-            ],
-          }
-        : {}),
-    };
-
-    const [data, total] = await prisma.$transaction([
-      prisma.events.findMany({
-        where,
-        skip: (filters.page - 1) * filters.limit,
-        take: filters.limit,
-        orderBy: { updated_at: "desc" },
-        select: {
-          id: true,
-          public_id: true,
-          title: true,
-          status: true,
-          start_at: true,
-          end_at: true,
-          created_at: true,
-          updated_at: true,
-          approved_at: true,
-          rejected_reason: true,
-          category: { select: { name: true } },
-          venue: { select: { name: true, city: { select: { name: true } } } },
-          organizer: { select: { id: true, company_name: true, status: true } },
-          _count: { select: { documents: true, ticketTypes: true } },
-        },
-      }),
-      prisma.events.count({ where }),
-    ]);
-
-    return { data, total };
-  }
-
   async findOrganizerDocuments(id: bigint) {
     return prisma.organizers.findUnique({
       where: { id },
@@ -130,6 +85,47 @@ export class AdminRepository {
       where: { id },
       select: { id: true, documents: { orderBy: { type: "asc" } } },
     });
+  }
+
+  async findEvents(filters: EventQuery) {
+    const { page, limit, status, search } = filters;
+    const where: Prisma.eventsWhereInput = {
+      ...(status ? { status: status as any } : {}),
+      ...(search
+        ? {
+            OR: [
+              { title: { contains: search, mode: "insensitive" } },
+              { summary: { contains: search, mode: "insensitive" } },
+              { organizer: { company_name: { contains: search, mode: "insensitive" } } },
+            ],
+          }
+        : {}),
+    };
+
+    const [data, total] = await prisma.$transaction([
+      prisma.events.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
+        orderBy: { created_at: "desc" },
+        include: {
+          organizer: { select: { id: true, company_name: true, status: true } },
+          category: { select: { id: true, name: true, slug: true } },
+          venue: {
+            select: {
+              id: true,
+              name: true,
+              address: true,
+              city: { select: { id: true, name: true } },
+            },
+          },
+          _count: { select: { documents: true, ticketTypes: true } },
+        },
+      }),
+      prisma.events.count({ where }),
+    ]);
+
+    return { data, total };
   }
 
   async findUsers(filters: UserQuery) {

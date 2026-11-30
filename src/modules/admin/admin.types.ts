@@ -5,6 +5,11 @@ export type PaginationQuery = {
   limit: number;
 };
 
+export type AdminEventQuery = PaginationQuery & {
+  search?: string;
+  status?: string;
+};
+
 export type UserQuery = PaginationQuery & {
   search?: string;
   role?: string;

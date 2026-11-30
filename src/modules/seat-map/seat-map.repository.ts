@@ -113,7 +113,7 @@ export class SeatMapRepository {
       if (!["draft", "rejected"].includes(event.status)) return { reason: "locked" as const };
       const ticketTypeIds = [
         ...new Set(
-          [...data.sections, ...data.seats]
+          [...(data.sections ?? []), ...(data.seats ?? [])]
             .map((item) => item.ticket_type_id)
             .filter((id): id is bigint => id !== undefined),
         ),
@@ -150,7 +150,7 @@ export class SeatMapRepository {
       await tx.seats.deleteMany({ where: { seat_map_id: map.id } });
       await tx.seat_sections.deleteMany({ where: { seat_map_id: map.id } });
       const sections = await Promise.all(
-        data.sections.map((section) =>
+        (data.sections ?? []).map((section) =>
           tx.seat_sections.create({
             data: {
               seat_map_id: map.id,
@@ -166,22 +166,35 @@ export class SeatMapRepository {
         ),
       );
       const sectionIds = new Map(sections.map((section) => [section.label, section.id]));
-      await tx.seats.createMany({
-        data: data.seats.map((seat) => ({
-          seat_map_id: map.id,
-          section_id: seat.section_label ? sectionIds.get(seat.section_label) : undefined,
-          ticket_type_id: seat.ticket_type_id,
-          label: seat.label,
-          row_label: seat.row_label,
-          seat_number: seat.seat_number,
-          x: seat.x,
-          y: seat.y,
-          width: seat.width ?? 32,
-          height: seat.height ?? 32,
-          status: seat.status ?? "available",
-        })),
+      if (data.seats && data.seats.length > 0) {
+        await tx.seats.createMany({
+          data: data.seats.map((seat) => ({
+            seat_map_id: map.id,
+            section_id: seat.section_label ? sectionIds.get(seat.section_label) : undefined,
+            ticket_type_id: seat.ticket_type_id,
+            label: seat.label,
+            row_label: seat.row_label,
+            seat_number: seat.seat_number,
+            x: seat.x,
+            y: seat.y,
+            width: seat.width ?? 32,
+            height: seat.height ?? 32,
+            status: seat.status ?? "available",
+          })),
+        });
+      }
+      const savedMap = await tx.seat_maps.findUnique({
+        where: { id: map.id },
+        include: {
+          sections: {
+            orderBy: { sort_order: "asc" },
+          },
+          seats: {
+            orderBy: [{ y: "asc" }, { x: "asc" }],
+          },
+        },
       });
-      return { reason: "ok" as const, map };
+      return { reason: "ok" as const, map: savedMap ?? map };
     });
   }
 

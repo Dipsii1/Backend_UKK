@@ -29,6 +29,7 @@ vi.mock("../src/modules/check-in/check-in.service.js", () => ({ CheckInService: 
 vi.mock("../src/modules/ticket/ticket.service.js", () => ({ TicketService: services.fake("ticket") }));
 vi.mock("../src/modules/notification/notification.service.js", () => ({ NotificationService: services.fake("notification") }));
 vi.mock("../src/modules/analytics/analytics.service.js", () => ({ AnalyticsService: services.fake("analytics") }));
+vi.mock("../src/modules/seat-map/seat-map.service.js", () => ({ SeatMapService: services.fake("seatMap") }));
 
 const { app } = await import("../src/index.js");
 
@@ -60,6 +61,7 @@ const notification = { order_id: "ORD-9", status_code: "200", gross_amount: "116
 
 const cases: Case[] = [
   // Admin
+  { role: "admin", method: "get", path: "/api/v1/admin/events?page=1&status=pending_review", service: "admin.listEvents", status: 200 },
   { role: "admin", method: "put", path: "/api/v1/admin/event/5/approve", service: "admin.approveEvent", status: 200, args: [5n, ids.admin] },
   { role: "admin", method: "get", path: "/api/v1/admin/events?status=pending_review&search=jazz", service: "admin.listEvents", status: 200, args: [{ page: 1, limit: 10, status: "pending_review", search: "jazz" }] },
   { role: "admin", method: "put", path: "/api/v1/admin/event/5/reject", body: { reason: "Izin keramaian sudah kedaluwarsa" }, service: "admin.rejectEvent", status: 200, args: [5n, ids.admin, "Izin keramaian sudah kedaluwarsa"] },
@@ -73,6 +75,9 @@ const cases: Case[] = [
   { role: "admin", method: "get", path: "/api/v1/admin/dashboard/charts?interval=week&start_date=2026-11-01&end_date=2026-11-30", service: "analytics.getAdminCharts", status: 200, args: [{ interval: "week", start_date: "2026-11-01", end_date: "2026-11-30" }] },
   { role: "admin", method: "get", path: "/api/v1/admin/transaction-logs?status=paid", service: "admin.listTransactionLogs", status: 200 },
   // Organizer
+  { role: "organizer", method: "get", path: "/api/v1/organizer/categories", service: "organizer.listCategories", status: 200 },
+  { role: "organizer", method: "get", path: "/api/v1/organizer/cities", service: "organizer.listCities", status: 200 },
+  { role: "organizer", method: "get", path: "/api/v1/organizer/profile", service: "organizer.getProfile", status: 200, args: [ids.organizer] },
   { role: "organizer", method: "get", path: "/api/v1/organizer/event?page=2", service: "organizer.listEvents", status: 200, args: [ids.organizer, 2, 10] },
   { role: "organizer", method: "post", path: "/api/v1/organizer/event", body: event, service: "organizer.createEvent", status: 201 },
   { role: "organizer", method: "get", path: "/api/v1/organizer/event/5", service: "organizer.getEvent", status: 200, args: [ids.organizer, 5n] },
@@ -82,6 +87,8 @@ const cases: Case[] = [
   { role: "organizer", method: "get", path: "/api/v1/organizer/event/5/documents", service: "organizer.listEventDocuments", status: 200, args: [ids.organizer, 5n] },
   { role: "organizer", method: "get", path: "/api/v1/organizer/event/5/tickets", service: "organizer.listTickets", status: 200 },
   { role: "organizer", method: "get", path: "/api/v1/organizer/event/5/sales", service: "organizer.getSales", status: 200 },
+  { role: "organizer", method: "get", path: "/api/v1/organizer/event/5/seat-map", service: "seatMap.getOrganizerMap", status: 200, args: [ids.organizer, 5n] },
+  { role: "organizer", method: "put", path: "/api/v1/organizer/event/5/seat-map", body: { width: 1600, height: 1000, sections: [], seats: [] }, service: "seatMap.save", status: 200, args: [ids.organizer, 5n, { width: 1600, height: 1000, sections: [], seats: [] }] },
   { role: "organizer", method: "get", path: "/api/v1/organizer/dashboard/charts?event_id=5", service: "analytics.getOrganizerCharts", status: 200, args: [ids.organizer, { interval: "day", event_id: 5n }] },
   { role: "organizer", method: "get", path: "/api/v1/organizer/tickets/7", service: "organizer.getTicket", status: 200, args: [ids.organizer, 7n] },
   { role: "organizer", method: "post", path: "/api/v1/organizer/tickets", body: { event_id: "5", name: "VIP", price: 100000, quota: 10 }, service: "organizer.createTicket", status: 201 },

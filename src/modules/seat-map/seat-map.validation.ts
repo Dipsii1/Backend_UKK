@@ -18,7 +18,8 @@ export const seatMapSchema = z.object({
         sort_order: z.coerce.number().int().min(0).max(10_000).optional(),
       }),
     )
-    .max(500),
+    .max(500)
+    .default([]),
   seats: z
     .array(
       z.object({
@@ -34,8 +35,23 @@ export const seatMapSchema = z.object({
         status: z.enum(["available", "blocked"]).optional(),
       }),
     )
-    .min(1)
-    .max(10_000),
+    .max(10_000)
+    .default([]),
+  shapes: z
+    .array(
+      z.object({
+        type: z.string().trim().min(1).max(50),
+        label: z.string().trim().max(100).optional(),
+        x: coordinate,
+        y: coordinate,
+        width: size,
+        height: size,
+        rotation: z.coerce.number().optional(),
+        color: z.string().optional(),
+      }),
+    )
+    .max(500)
+    .optional(),
 });
 
 export const reserveSeatsSchema = z.object({

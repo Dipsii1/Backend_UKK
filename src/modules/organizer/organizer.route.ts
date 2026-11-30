@@ -18,6 +18,9 @@ const router = Router();
 router.use(authenticate, authorize("organizer"));
 
 // Festival management
+router.get("/categories", OrganizerController.listCategories);
+router.get("/cities", OrganizerController.listCities);
+router.get("/profile", OrganizerController.getProfile);
 router.get("/event", OrganizerController.listEvents);
 router.post("/event", validate(eventCreateSchema), OrganizerController.createEvent);
 router.get("/event/:id", requireNumericId, OrganizerController.getEvent);

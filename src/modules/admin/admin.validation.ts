@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { paginationSchema } from "../../utils/validation.js";
 
+export const adminEventQuerySchema = paginationSchema.extend({
+  search: z.string().trim().min(1).max(255).optional(),
+  status: z.enum(["draft", "pending_review", "published", "rejected", "ongoing", "completed", "cancelled"]).optional(),
+});
+
 export const userQuerySchema = paginationSchema.extend({
   search: z.string().trim().min(1).max(255).optional(),
   role: z.string().trim().min(1).max(100).optional(),

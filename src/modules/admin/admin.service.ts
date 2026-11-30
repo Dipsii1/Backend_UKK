@@ -8,6 +8,16 @@ import type { EventQuery, OrganizerQuery, TransactionLogQuery, UserQuery } from 
 export class AdminService {
   constructor(private readonly adminRepo: AdminRepository = new AdminRepository()) {}
 
+  async listEvents(filters: EventQuery) {
+    const result = await this.adminRepo.findEvents(filters);
+    return {
+      ...result,
+      page: filters.page,
+      limit: filters.limit,
+      totalPages: Math.ceil(result.total / filters.limit),
+    };
+  }
+
   async approveEvent(eventId: bigint, adminId: bigint) {
     const result = await this.adminRepo.approveEvent(eventId, adminId);
     if (!result) throw new NotFoundError("Event tidak ditemukan");
@@ -32,16 +42,6 @@ export class AdminService {
       throw new ConflictError("Hanya event dengan status pending_review yang dapat ditolak");
     }
     return result.event;
-  }
-
-  async listEvents(filters: EventQuery) {
-    const result = await this.adminRepo.findEvents(filters);
-    return {
-      ...result,
-      page: filters.page,
-      limit: filters.limit,
-      totalPages: Math.ceil(result.total / filters.limit),
-    };
   }
 
   async listUsers(filters: UserQuery) {

@@ -9,6 +9,12 @@ import { eventQuerySchema, organizerQuerySchema, transactionLogQuerySchema, user
 const adminService = new AdminService(new AdminRepository());
 
 export class AdminController {
+  static listEvents = asyncHandler(async (req: Request, res: Response) => {
+    const filters = parseSchema(eventQuerySchema, req.query);
+    const events = await adminService.listEvents(filters);
+    sendSuccess(res, events, "Daftar event berhasil diambil");
+  });
+
   static approveEvent = asyncHandler(async (req: Request, res: Response) => {
     const id = BigInt(req.params.id as string);
     const event = await adminService.approveEvent(id, req.userId!);
@@ -19,12 +25,6 @@ export class AdminController {
     const id = BigInt(req.params.id as string);
     const event = await adminService.rejectEvent(id, req.userId!, req.body.reason);
     sendSuccess(res, event, "Event ditolak dan dikembalikan ke organizer");
-  });
-
-  static listEvents = asyncHandler(async (req: Request, res: Response) => {
-    const filters = parseSchema(eventQuerySchema, req.query);
-    const events = await adminService.listEvents(filters);
-    sendSuccess(res, events, "Daftar event berhasil diambil");
   });
 
   static listUsers = asyncHandler(async (req: Request, res: Response) => {

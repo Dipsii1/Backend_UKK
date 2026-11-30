@@ -9,6 +9,21 @@ import { eventDocumentParamsSchema } from "./organizer.validation.js";
 const organizerService = new OrganizerService(new OrganizerRepository());
 
 export class OrganizerController {
+  static listCategories = asyncHandler(async (_req: Request, res: Response) => {
+    const categories = await organizerService.listCategories();
+    sendSuccess(res, categories, "Daftar kategori berhasil diambil");
+  });
+
+  static listCities = asyncHandler(async (_req: Request, res: Response) => {
+    const cities = await organizerService.listCities();
+    sendSuccess(res, cities, "Daftar kota berhasil diambil");
+  });
+
+  static getProfile = asyncHandler(async (req: Request, res: Response) => {
+    const profile = await organizerService.getProfile(req.userId!);
+    sendSuccess(res, profile, "Profil organizer berhasil diambil");
+  });
+
   static listEvents = asyncHandler(async (req: Request, res: Response) => {
     const { page, limit } = parseSchema(paginationSchema, req.query);
     const events = await organizerService.listEvents(req.userId!, page, limit);
