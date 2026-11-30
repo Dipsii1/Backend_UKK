@@ -3,7 +3,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../../utils/app-e
 import { AdminRepository } from "./admin.repository.js";
 import { emitToAll } from "../../lib/socket.js";
 import { documentStorage, ORGANIZER_DOCUMENT_TYPES } from "../../utils/document-storage.js";
-import type { OrganizerQuery, TransactionLogQuery, UserQuery } from "./admin.types.js";
+import type { EventQuery, OrganizerQuery, TransactionLogQuery, UserQuery } from "./admin.types.js";
 
 export class AdminService {
   constructor(private readonly adminRepo: AdminRepository = new AdminRepository()) {}
@@ -23,6 +23,25 @@ export class AdminService {
     // Client yang terhubung me-refresh daftar event tanpa restart aplikasi.
     emitToAll("event:published", { id: result.event.id, public_id: result.event.public_id, title: result.event.title });
     return result.event;
+  }
+
+  async rejectEvent(eventId: bigint, adminId: bigint, reason: string) {
+    const result = await this.adminRepo.rejectEvent(eventId, adminId, reason);
+    if (!result) throw new NotFoundError("Event tidak ditemukan");
+    if (!result.event) {
+      throw new ConflictError("Hanya event dengan status pending_review yang dapat ditolak");
+    }
+    return result.event;
+  }
+
+  async listEvents(filters: EventQuery) {
+    const result = await this.adminRepo.findEvents(filters);
+    return {
+      ...result,
+      page: filters.page,
+      limit: filters.limit,
+      totalPages: Math.ceil(result.total / filters.limit),
+    };
   }
 
   async listUsers(filters: UserQuery) {

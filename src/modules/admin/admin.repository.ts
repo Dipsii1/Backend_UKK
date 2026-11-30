@@ -1,6 +1,6 @@
 import { prisma } from "../../lib/prisma.js";
 import type { OrganizerStatus, Prisma } from "../../generated/prisma/client.js";
-import type { OrganizerQuery, TransactionLogQuery, UserQuery } from "./admin.types.js";
+import type { EventQuery, OrganizerQuery, TransactionLogQuery, UserQuery } from "./admin.types.js";
 import { EVENT_DOCUMENT_TYPES } from "../../utils/document-storage.js";
 
 export class AdminRepository {
@@ -47,6 +47,75 @@ export class AdminRepository {
 
       return { event: updated, currentStatus: event.status, organizerStatus: event.organizer.status };
     });
+  }
+
+  async rejectEvent(eventId: bigint, adminId: bigint, reason: string) {
+    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const event = await tx.events.findUnique({ where: { id: eventId }, select: { status: true } });
+      if (!event) return null;
+      // Status dicek di dalam transaksi agar tidak bentrok dengan persetujuan bersamaan.
+      if (event.status !== "pending_review") return { event: null, currentStatus: event.status };
+
+      const updated = await tx.events.update({
+        where: { id: eventId },
+        data: { status: "rejected", is_published: false, rejected_reason: reason, approved_by: null, approved_at: null },
+      });
+
+      await tx.audit_logs.create({
+        data: {
+          user_id: adminId,
+          action: "update",
+          table_name: "events",
+          record_id: eventId,
+          old_data: { status: event.status },
+          new_data: { status: updated.status, rejected_reason: reason },
+        },
+      });
+
+      return { event: updated, currentStatus: event.status };
+    });
+  }
+
+  async findEvents(filters: EventQuery) {
+    const where: Prisma.eventsWhereInput = {
+      ...(filters.status ? { status: filters.status } : {}),
+      ...(filters.search
+        ? {
+            OR: [
+              { title: { contains: filters.search, mode: "insensitive" } },
+              { organizer: { company_name: { contains: filters.search, mode: "insensitive" } } },
+            ],
+          }
+        : {}),
+    };
+
+    const [data, total] = await prisma.$transaction([
+      prisma.events.findMany({
+        where,
+        skip: (filters.page - 1) * filters.limit,
+        take: filters.limit,
+        orderBy: { updated_at: "desc" },
+        select: {
+          id: true,
+          public_id: true,
+          title: true,
+          status: true,
+          start_at: true,
+          end_at: true,
+          created_at: true,
+          updated_at: true,
+          approved_at: true,
+          rejected_reason: true,
+          category: { select: { name: true } },
+          venue: { select: { name: true, city: { select: { name: true } } } },
+          organizer: { select: { id: true, company_name: true, status: true } },
+          _count: { select: { documents: true, ticketTypes: true } },
+        },
+      }),
+      prisma.events.count({ where }),
+    ]);
+
+    return { data, total };
   }
 
   async findOrganizerDocuments(id: bigint) {

@@ -178,6 +178,8 @@ describe("AdminService rules", () => {
   const make = (overrides: Record<string, unknown> = {}) => {
     const repository = {
       approveEvent: vi.fn(),
+      rejectEvent: vi.fn().mockResolvedValue({ event: { id: 5n, status: "rejected" }, currentStatus: "pending_review" }),
+      findEvents: vi.fn().mockResolvedValue({ data: [], total: 21 }),
       findUsers: vi.fn().mockResolvedValue({ data: [], total: 11 }),
       setUserActive: vi.fn().mockResolvedValue({ id: 4n }),
       findOrganizers: vi.fn().mockResolvedValue({ data: [], total: 5 }),
@@ -220,8 +222,17 @@ describe("AdminService rules", () => {
     await expect(make({ findOrganizerDocuments: vi.fn().mockResolvedValue(null) }).service.getOrganizerDocuments(4n)).rejects.toBeInstanceOf(NotFoundError);
   });
 
+  it("rejects only pending events and reports missing ones", async () => {
+    const { service, repository } = make();
+    await expect(service.rejectEvent(5n, 2n, "Izin venue belum sah")).resolves.toEqual({ id: 5n, status: "rejected" });
+    expect(repository.rejectEvent).toHaveBeenCalledWith(5n, 2n, "Izin venue belum sah");
+    await expect(make({ rejectEvent: vi.fn().mockResolvedValue(null) }).service.rejectEvent(5n, 2n, "x".repeat(10))).rejects.toBeInstanceOf(NotFoundError);
+    await expect(make({ rejectEvent: vi.fn().mockResolvedValue({ event: null, currentStatus: "published" }) }).service.rejectEvent(5n, 2n, "x".repeat(10))).rejects.toBeInstanceOf(ConflictError);
+  });
+
   it("paginates users and organizers", async () => {
     const { service } = make();
+    await expect(service.listEvents({ page: 2, limit: 10, status: "pending_review" })).resolves.toMatchObject({ page: 2, totalPages: 3 });
     await expect(service.listUsers({ page: 1, limit: 5 })).resolves.toMatchObject({ totalPages: 3 });
     await expect(service.listOrganizers({ page: 1, limit: 5 })).resolves.toMatchObject({ totalPages: 1 });
   });

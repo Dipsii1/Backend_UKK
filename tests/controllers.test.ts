@@ -61,6 +61,8 @@ const notification = { order_id: "ORD-9", status_code: "200", gross_amount: "116
 const cases: Case[] = [
   // Admin
   { role: "admin", method: "put", path: "/api/v1/admin/event/5/approve", service: "admin.approveEvent", status: 200, args: [5n, ids.admin] },
+  { role: "admin", method: "get", path: "/api/v1/admin/events?status=pending_review&search=jazz", service: "admin.listEvents", status: 200, args: [{ page: 1, limit: 10, status: "pending_review", search: "jazz" }] },
+  { role: "admin", method: "put", path: "/api/v1/admin/event/5/reject", body: { reason: "Izin keramaian sudah kedaluwarsa" }, service: "admin.rejectEvent", status: 200, args: [5n, ids.admin, "Izin keramaian sudah kedaluwarsa"] },
   { role: "admin", method: "get", path: "/api/v1/admin/users?is_active=true", service: "admin.listUsers", status: 200 },
   { role: "admin", method: "patch", path: "/api/v1/admin/users/4/status", body: { is_active: false }, service: "admin.updateUserStatus", status: 200, args: [4n, false, ids.admin] },
   { role: "admin", method: "get", path: "/api/v1/admin/organizers", service: "admin.listOrganizers", status: 200 },
@@ -129,6 +131,15 @@ describe("Controllers via HTTP routes", () => {
     expect(upload).toHaveBeenCalledWith(ids.organizer, 5n, "venue_permit", expect.objectContaining({ originalname: "izin.png", mimetype: "image/png" }));
     expect((await send("passport")).status).toBe(400);
     expect(upload).toHaveBeenCalledTimes(1);
+  });
+
+  it("validates the event reject reason and event list status", async () => {
+    const admin = `Bearer ${tokenFor("admin")}`;
+    expect((await request(app).put("/api/v1/admin/event/5/reject").set("Authorization", admin).send({ reason: "kurang" })).status).toBe(400);
+    expect((await request(app).put("/api/v1/admin/event/5/reject").set("Authorization", admin).send({})).status).toBe(400);
+    expect((await request(app).get("/api/v1/admin/events?status=unknown").set("Authorization", admin)).status).toBe(400);
+    expect(services.fn("admin.rejectEvent")).not.toHaveBeenCalled();
+    expect(services.fn("admin.listEvents")).not.toHaveBeenCalled();
   });
 
   it("formats checkout money fields as Rupiah", async () => {

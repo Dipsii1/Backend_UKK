@@ -199,7 +199,7 @@ Postman Collection seluruh endpoint tersedia di [`postman/UKK_2026.postman_colle
 
 Semua endpoint berikut memerlukan JWT dengan role `organizer`; akses data juga dibatasi ke organizer pemilik festival. Operasi tulis (buat/ubah/hapus/ajukan) hanya untuk organizer berstatus `verified`.
 
-Alur status festival: `draft` → (upload 5 berkas verifikasi + `submit`) → `pending_review` → (admin approve) → `published`. Festival hanya bisa diubah atau dihapus saat berstatus `draft`/`rejected`; setelah diajukan, tiket hanya boleh diubah kuota/statusnya (harga terkunci). Tiket bisa ditambah saat `draft`/`rejected`, dan juga saat `published` (selama festival belum berakhir) untuk membuka **gelombang** baru.
+Alur status festival: `draft` → (upload 5 berkas verifikasi + `submit`) → `pending_review` → (admin approve) → `published`, atau (admin reject + alasan) → `rejected`. Festival hanya bisa diubah atau dihapus saat berstatus `draft`/`rejected`; setelah diajukan, tiket hanya boleh diubah kuota/statusnya (harga terkunci). Tiket bisa ditambah saat `draft`/`rejected`, dan juga saat `published` (selama festival belum berakhir) untuk membuka **gelombang** baru.
 
 **Gelombang tiket:** setiap tipe tiket punya field `wave` (default `1`) dan jadwal jual sendiri `sale_start_at`/`sale_end_at`. Gelombang berikutnya otomatis terbuka saat **semua** tipe tiket gelombang sebelumnya di festival yang sama habis (`sold >= quota`), nonaktif, atau jadwal jualnya lewat — dan tetap harus berada dalam jadwal jualnya sendiri. Sebelum itu, `PUT` item cart ke gelombang tersebut ditolak `409`. Contoh: `{ "event_id": "1", "name": "Reguler", "wave": 2, "price": 150000, "quota": 200, "sale_start_at": "2026-12-01T00:00:00Z" }`. Daftar tiket diurutkan per gelombang.
 
@@ -275,8 +275,10 @@ Semua endpoint berikut memerlukan JWT dengan role `admin`. Perubahan status dan 
 
 | Method | Path | Keterangan |
 |:------:|------|------------|
+| `GET` | `/api/v1/admin/events` | Daftar event semua organizer untuk review (`status`, `search`, paginasi) beserta organizer, venue, dan jumlah berkas/kelas tiket |
 | `GET` | `/api/v1/admin/event/:id/documents` | Berkas verifikasi event (signed URL 10 menit) untuk direview sebelum approve |
 | `PUT` | `/api/v1/admin/event/:id/approve` | Menyetujui event `pending_review` milik organizer `verified` dengan berkas lengkap dan mempublikasikannya |
+| `PUT` | `/api/v1/admin/event/:id/reject` | Menolak event `pending_review` dengan `reason` (10–1000 karakter); status menjadi `rejected` dan organizer bisa memperbaiki lalu mengajukan ulang |
 | `GET` | `/api/v1/admin/users` | Daftar pengguna dengan pagination serta filter `search`, `role`, dan `is_active` |
 | `PATCH` | `/api/v1/admin/users/:id/status` | Mengaktifkan/menonaktifkan akun melalui body `{ "is_active": boolean }` |
 | `GET` | `/api/v1/admin/organizers` | Daftar organizer dengan pagination dan filter status |

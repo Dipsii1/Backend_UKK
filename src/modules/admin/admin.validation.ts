@@ -18,6 +18,15 @@ export const transactionLogQuerySchema = paginationSchema.extend({
   end_date: z.coerce.date().optional(),
 });
 
+export const eventQuerySchema = paginationSchema.extend({
+  status: z.enum(["draft", "pending_review", "published", "rejected", "ongoing", "completed", "cancelled"]).optional(),
+  search: z.string().trim().min(1).max(255).optional(),
+});
+
+export const eventRejectSchema = z.object({
+  reason: z.string().trim().min(10, "Alasan minimal 10 karakter").max(1000),
+});
+
 export const userStatusSchema = z.object({ is_active: z.boolean() });
 export const organizerStatusSchema = z.object({
   status: z.enum(["pending", "verified", "rejected", "suspended"]),

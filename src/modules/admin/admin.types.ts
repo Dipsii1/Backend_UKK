@@ -1,4 +1,4 @@
-import type { OrganizerStatus, OrderStatus } from "../../generated/prisma/client.js";
+import type { EventStatus, OrganizerStatus, OrderStatus } from "../../generated/prisma/client.js";
 
 export type PaginationQuery = {
   page: number;
@@ -14,6 +14,11 @@ export type UserQuery = PaginationQuery & {
 export type OrganizerQuery = PaginationQuery & {
   search?: string;
   status?: OrganizerStatus;
+};
+
+export type EventQuery = PaginationQuery & {
+  status?: EventStatus;
+  search?: string;
 };
 
 export type TransactionLogQuery = PaginationQuery & {
