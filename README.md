@@ -199,7 +199,7 @@ Postman Collection seluruh endpoint tersedia di [`postman/UKK_2026.postman_colle
 
 Semua endpoint berikut memerlukan JWT dengan role `organizer`; akses data juga dibatasi ke organizer pemilik festival. Operasi tulis (buat/ubah/hapus/ajukan) hanya untuk organizer berstatus `verified`.
 
-Alur status festival: `draft` → (upload 5 berkas verifikasi + `submit`) → `pending_review` → (admin approve) → `published`, atau (admin reject + alasan) → `rejected`. Festival hanya bisa diubah atau dihapus saat berstatus `draft`/`rejected`; setelah diajukan, tiket hanya boleh diubah kuota/statusnya (harga terkunci). Tiket bisa ditambah saat `draft`/`rejected`, dan juga saat `published` (selama festival belum berakhir) untuk membuka **gelombang** baru.
+Alur status festival: `draft` → (`submit`, berkas verifikasi opsional) → `pending_review` → (admin approve) → `published`, atau (admin reject + alasan) → `rejected`. Festival hanya bisa diubah atau dihapus saat berstatus `draft`/`rejected`; setelah diajukan, tiket hanya boleh diubah kuota/statusnya (harga terkunci). Tiket bisa ditambah saat `draft`/`rejected`, dan juga saat `published` (selama festival belum berakhir) untuk membuka **gelombang** baru.
 
 **Gelombang tiket:** setiap tipe tiket punya field `wave` (default `1`) dan jadwal jual sendiri `sale_start_at`/`sale_end_at`. Gelombang berikutnya otomatis terbuka saat **semua** tipe tiket gelombang sebelumnya di festival yang sama habis (`sold >= quota`), nonaktif, atau jadwal jualnya lewat — dan tetap harus berada dalam jadwal jualnya sendiri. Sebelum itu, `PUT` item cart ke gelombang tersebut ditolak `409`. Contoh: `{ "event_id": "1", "name": "Reguler", "wave": 2, "price": 150000, "quota": 200, "sale_start_at": "2026-12-01T00:00:00Z" }`. Daftar tiket diurutkan per gelombang.
 
@@ -207,7 +207,7 @@ Alur status festival: `draft` → (upload 5 berkas verifikasi + `submit`) → `p
 |:------:|------|------------|
 | `GET`, `POST` | `/api/v1/organizer/event` | Daftar (pagination) dan buat festival |
 | `GET`, `PATCH`, `DELETE` | `/api/v1/organizer/event/:id` | CRUD festival; festival bertiket terjual atau memiliki order tidak dapat dihapus |
-| `POST` | `/api/v1/organizer/event/:id/submit` | Ajukan festival `draft`/`rejected` (minimal satu tipe tiket dan kelima berkas verifikasi) untuk direview admin |
+| `POST` | `/api/v1/organizer/event/:id/submit` | Ajukan festival `draft`/`rejected` (minimal satu tipe tiket; berkas verifikasi opsional) untuk direview admin |
 | `GET` | `/api/v1/organizer/event/:id/documents` | Daftar berkas verifikasi festival (signed URL 10 menit) |
 | `PUT` | `/api/v1/organizer/event/:id/documents/:type` | Unggah/ganti satu berkas verifikasi (field `file`) saat festival `draft`/`rejected` |
 | `GET` | `/api/v1/organizer/event/:id/tickets` | Daftar tiket pada festival |
@@ -277,7 +277,7 @@ Semua endpoint berikut memerlukan JWT dengan role `admin`. Perubahan status dan 
 |:------:|------|------------|
 | `GET` | `/api/v1/admin/events` | Daftar event semua organizer untuk review (`status`, `search`, paginasi) beserta organizer, venue, dan jumlah berkas/kelas tiket |
 | `GET` | `/api/v1/admin/event/:id/documents` | Berkas verifikasi event (signed URL 10 menit) untuk direview sebelum approve |
-| `PUT` | `/api/v1/admin/event/:id/approve` | Menyetujui event `pending_review` milik organizer `verified` dengan berkas lengkap dan mempublikasikannya |
+| `PUT` | `/api/v1/admin/event/:id/approve` | Menyetujui event `pending_review` milik organizer `verified` dan mempublikasikannya (berkas event opsional, tetap bisa direview admin) |
 | `PUT` | `/api/v1/admin/event/:id/reject` | Menolak event `pending_review` dengan `reason` (10–1000 karakter); status menjadi `rejected` dan organizer bisa memperbaiki lalu mengajukan ulang |
 | `GET` | `/api/v1/admin/users` | Daftar pengguna dengan pagination serta filter `search`, `role`, dan `is_active` |
 | `PATCH` | `/api/v1/admin/users/:id/status` | Mengaktifkan/menonaktifkan akun melalui body `{ "is_active": boolean }` |
@@ -304,7 +304,7 @@ Untuk mencegah event fiktif, organizer dan event wajib melampirkan berkas (PDF/J
 | | `artist_confirmation` | Kontrak / surat konfirmasi artis atau line-up |
 | | `liability_statement` | Surat Pernyataan Tanggung Jawab Mutlak (SPTJM) |
 
-Admin hanya bisa memberi status organizer `verified` bila keempat berkas legalitas ada, dan hanya bisa approve event bila kelima berkas event ada (dicek di dalam transaksi approval).
+Admin hanya bisa memberi status organizer `verified` bila keempat berkas legalitas ada, Berkas event (lima jenis) opsional untuk sementara: event tetap bisa diajukan dan di-approve walau berkas belum lengkap.
 
 ### Chart Dashboard
 
@@ -393,7 +393,7 @@ Testing memakai Vitest, Supertest, dan `vitest-mock-extended`. Unit test memock 
 - Admin: `GET /admin/organizers/:id/documents` dan `GET /admin/event/:id/documents` (signed URL 10 menit). Status organizer `verified` dan approve event ditolak `409` bila berkas belum lengkap.
 - Tabel `organizer_documents` dan `event_documents` (unik per pemilik + jenis) lewat migrasi `20261125021338_add_verification_documents`. Migrasi ini juga menyelaraskan FK tabel seat map dengan schema dan memindah default `seats.public_id` ke Prisma Client (drift dari migrasi seat map yang ditulis manual).
 - Util `src/utils/document-storage.ts` (Cloudinary, tipe `private`) dan middleware `src/middlewares/upload.middleware.ts` (multer memory storage, maks 5 MB, validasi magic bytes PDF/JPG/PNG). Dependency baru `cloudinary`, `multer`; env baru `CLOUDINARY_*`. Swagger dan Postman diperbarui.
-- Catatan seed: organizer dan event hasil seed tidak memiliki berkas, sehingga `organizer2@ukk.test` dan event `pending_review` hasil seed tidak bisa diverifikasi/di-approve sebelum berkasnya diunggah.
+- Catatan seed: organizer dan event hasil seed tidak memiliki berkas, sehingga `organizer2@ukk.test` tidak bisa diverifikasi sebelum berkas legalitasnya diunggah. Event `pending_review` hasil seed tetap bisa di-approve karena berkas event opsional.
 
 ### 2026-11-24 — Chart dashboard admin & organizer
 - Modul baru `src/modules/analytics/` dengan endpoint `GET /api/v1/admin/dashboard/charts` dan `GET /api/v1/organizer/dashboard/charts`.

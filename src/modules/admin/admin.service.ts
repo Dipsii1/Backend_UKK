@@ -24,9 +24,6 @@ export class AdminService {
     if (!result.event && result.currentStatus !== "pending_review") {
       throw new ConflictError("Hanya event dengan status pending_review yang dapat disetujui");
     }
-    if (!result.event && result.missingDocuments) {
-      throw new ConflictError("Berkas verifikasi event belum lengkap");
-    }
     if (!result.event) {
       throw new ConflictError("Organizer event belum terverifikasi");
     }

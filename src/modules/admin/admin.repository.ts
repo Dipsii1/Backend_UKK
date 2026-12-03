@@ -1,7 +1,6 @@
 import { prisma } from "../../lib/prisma.js";
 import type { OrganizerStatus, Prisma } from "../../generated/prisma/client.js";
 import type { EventQuery, OrganizerQuery, TransactionLogQuery, UserQuery } from "./admin.types.js";
-import { EVENT_DOCUMENT_TYPES } from "../../utils/document-storage.js";
 
 export class AdminRepository {
   async approveEvent(eventId: bigint, adminId: bigint) {

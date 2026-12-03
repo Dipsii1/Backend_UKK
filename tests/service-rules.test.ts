@@ -206,8 +206,6 @@ describe("AdminService rules", () => {
     await expect(incomplete.service.updateOrganizerStatus(4n, "suspended", 2n)).resolves.toEqual({ id: 4n });
     await expect(make({ findOrganizerDocuments: vi.fn().mockResolvedValue(null) }).service.updateOrganizerStatus(4n, "verified", 2n)).rejects.toBeInstanceOf(NotFoundError);
 
-    const approve = vi.fn().mockResolvedValue({ event: null, currentStatus: "pending_review", organizerStatus: "verified", missingDocuments: true });
-    await expect(make({ approveEvent: approve }).service.approveEvent(5n, 2n)).rejects.toThrow("Berkas verifikasi event belum lengkap");
   });
 
   it("returns documents with signed URLs and 404 for unknown owners", async () => {
