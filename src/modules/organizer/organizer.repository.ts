@@ -215,4 +215,35 @@ export class OrganizerRepository {
       },
     });
   }
+
+  // Pesanan lunas yang memuat tiket dari event milik organizer; item dibatasi ke event organizer itu.
+  async findPaidOrders(organizerId: bigint, range: { from?: Date; to?: Date }) {
+    return prisma.orders.findMany({
+      where: {
+        status: "paid",
+        orderItems: { some: { ticketType: { event: { organizer_id: organizerId } } } },
+        created_at: { gte: range.from, lt: range.to },
+      },
+      orderBy: { created_at: "desc" },
+      select: {
+        id: true,
+        order_number: true,
+        subtotal: true,
+        discount: true,
+        service_fee: true,
+        tax: true,
+        total: true,
+        created_at: true,
+        orderItems: {
+          where: { ticketType: { event: { organizer_id: organizerId } } },
+          select: { quantity: true, subtotal: true, ticketType: { select: { event: { select: { id: true, title: true } } } } },
+        },
+        payments: {
+          where: { status: "settlement" },
+          select: { payment_method: true, paid_at: true },
+          take: 1,
+        },
+      },
+    });
+  }
 }

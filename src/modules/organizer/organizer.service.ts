@@ -263,4 +263,52 @@ export class OrganizerService {
       ticket_types: ticketTypes.map(({ paid_order_ids, ...ticket }) => ticket),
     };
   }
+
+  async getFinance(userId: bigint, range: { from?: Date; to?: Date }) {
+    const organizer = await this.organizerFor(userId);
+    const orders = await this.organizerRepo.findPaidOrders(organizer.id, range);
+    const events = new Map<string, { id: bigint; title: string; ticket_sales: number; tickets: number; orders: number }>();
+    const summary = { ticket_sales: 0, discount: 0, service_fee: 0, tax: 0, total: 0, orders: orders.length, tickets: 0 };
+    const transactions = orders.map((order) => {
+      const items = order.orderItems;
+      const payment = order.payments[0];
+      const ticketSales = items.reduce((total, item) => total + toNumber(item.subtotal), 0);
+      const tickets = items.reduce((total, item) => total + item.quantity, 0);
+      // Biaya, pajak, dan diskon pesanan dibagi proporsional bila pesanan juga memuat tiket organizer lain.
+      const share = toNumber(order.subtotal) > 0 ? ticketSales / toNumber(order.subtotal) : 1;
+      const fees = { discount: toNumber(order.discount) * share, service_fee: toNumber(order.service_fee) * share, tax: toNumber(order.tax) * share };
+      summary.ticket_sales += ticketSales;
+      summary.discount += fees.discount;
+      summary.service_fee += fees.service_fee;
+      summary.tax += fees.tax;
+      summary.tickets += tickets;
+      for (const item of items) {
+        const event = item.ticketType.event;
+        const row = events.get(String(event.id)) ?? { id: event.id, title: event.title, ticket_sales: 0, tickets: 0, orders: 0 };
+        row.ticket_sales += toNumber(item.subtotal);
+        row.tickets += item.quantity;
+        events.set(String(event.id), row);
+      }
+      for (const id of new Set(items.map((item) => String(item.ticketType.event.id)))) events.get(id)!.orders += 1;
+      const total = ticketSales - fees.discount + fees.service_fee + fees.tax;
+      summary.total += total;
+      return {
+        order_number: order.order_number,
+        event: items[0]?.ticketType.event.title ?? null,
+        tickets,
+        ticket_sales: ticketSales,
+        ...fees,
+        total,
+        payment_method: payment?.payment_method ?? null,
+        paid_at: payment?.paid_at ?? order.created_at,
+      };
+    });
+    const round = (value: number) => Math.round(value * 100) / 100;
+    return {
+      summary: { ...summary, discount: round(summary.discount), service_fee: round(summary.service_fee), tax: round(summary.tax), total: round(summary.total), net: round(summary.ticket_sales - summary.discount) },
+      events: [...events.values()].sort((a, b) => b.ticket_sales - a.ticket_sales),
+      transactions: transactions.slice(0, 50).map((row) => ({ ...row, discount: round(row.discount), service_fee: round(row.service_fee), tax: round(row.tax), total: round(row.total) })),
+    };
+  }
 }
+

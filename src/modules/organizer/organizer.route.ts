@@ -36,6 +36,7 @@ router.put("/event/:id/documents/:type", requireNumericId, uploadDocuments(["fil
 router.get("/event/:id/tickets", requireNumericId, OrganizerController.listTickets);
 router.get("/event/:id/sales", requireNumericId, OrganizerController.getSales);
 router.get("/dashboard/charts", AnalyticsController.getOrganizerCharts);
+router.get("/finance", OrganizerController.getFinance);
 router.get("/tickets/:id", requireNumericId, OrganizerController.getTicket);
 router.post("/tickets", validate(ticketCreateSchema), OrganizerController.createTicket);
 router.patch("/tickets/:id", requireNumericId, validate(ticketUpdateSchema), OrganizerController.updateTicket);

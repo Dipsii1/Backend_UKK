@@ -87,6 +87,8 @@ const cases: Case[] = [
   { role: "organizer", method: "get", path: "/api/v1/organizer/event/5/documents", service: "organizer.listEventDocuments", status: 200, args: [ids.organizer, 5n] },
   { role: "organizer", method: "get", path: "/api/v1/organizer/event/5/tickets", service: "organizer.listTickets", status: 200 },
   { role: "organizer", method: "get", path: "/api/v1/organizer/event/5/sales", service: "organizer.getSales", status: 200 },
+  { role: "organizer", method: "get", path: "/api/v1/organizer/finance?start_date=2026-12-01&end_date=2026-12-05", service: "organizer.getFinance", status: 200, args: [ids.organizer, { from: new Date("2026-12-01T00:00:00+07:00"), to: new Date("2026-12-06T00:00:00+07:00") }] },
+  { role: "organizer", method: "get", path: "/api/v1/organizer/finance?start_date=salah", service: "organizer.getFinance", status: 200, args: [ids.organizer, { from: undefined, to: undefined }] },
   { role: "organizer", method: "get", path: "/api/v1/organizer/event/5/seat-map", service: "seatMap.getOrganizerMap", status: 200, args: [ids.organizer, 5n] },
   { role: "organizer", method: "put", path: "/api/v1/organizer/event/5/seat-map", body: { width: 1600, height: 1000, sections: [], seats: [] }, service: "seatMap.save", status: 200, args: [ids.organizer, 5n, { width: 1600, height: 1000, sections: [], seats: [] }] },
   { role: "organizer", method: "get", path: "/api/v1/organizer/dashboard/charts?event_id=5", service: "analytics.getOrganizerCharts", status: 200, args: [ids.organizer, { interval: "day", event_id: 5n }] },

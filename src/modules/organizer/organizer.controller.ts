@@ -107,4 +107,15 @@ export class OrganizerController {
     const sales = await organizerService.getSales(req.userId!, id);
     sendSuccess(res, sales, "Monitoring penjualan berhasil diambil");
   });
+
+  static getFinance = asyncHandler(async (req: Request, res: Response) => {
+    // Tanggal opsional YYYY-MM-DD; end_date inklusif.
+    const day = (value: unknown) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00+07:00`) : undefined);
+    const from = day(req.query.start_date);
+    const end = day(req.query.end_date);
+    const to = end ? new Date(end.getTime() + 86_400_000) : undefined;
+    const finance = await organizerService.getFinance(req.userId!, { from, to });
+    sendSuccess(res, finance, "Laporan keuangan berhasil diambil");
+  });
 }
+

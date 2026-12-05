@@ -97,6 +97,31 @@ describe("OrganizerService", () => {
       ticket_types: [{ available: 17 }],
     });
   });
+
+  it("builds a finance report from paid orders, splitting fees for mixed orders", async () => {
+    const event = (id: bigint, title: string) => ({ ticketType: { event: { id, title } } });
+    const repository = {
+      findByOwnerId: vi.fn().mockResolvedValue({ id: 9n, status: "verified" }),
+      findPaidOrders: vi.fn().mockResolvedValue([
+        // Pesanan campuran: separuh subtotal milik organizer lain, jadi biaya dibagi dua.
+        { order_number: "ORD-2", subtotal: 400000, discount: 20000, service_fee: 20000, tax: 44000, created_at: new Date("2026-12-02"), orderItems: [{ quantity: 2, subtotal: 200000, ...event(3n, "Jazz") }], payments: [] },
+        { order_number: "ORD-1", subtotal: 0, discount: 0, service_fee: 0, tax: 0, created_at: new Date("2026-12-01"), orderItems: [{ quantity: 1, subtotal: 0, ...event(4n, "Rock") }, { quantity: 1, subtotal: 0, ...event(4n, "Rock") }], payments: [{ payment_method: "qris", paid_at: new Date("2026-12-01T01:00:00Z") }] },
+        { order_number: "ORD-0", subtotal: 100000, discount: 0, service_fee: 5000, tax: 11000, created_at: new Date("2026-11-30"), orderItems: [], payments: [] },
+      ]),
+    };
+    const service = new OrganizerService(repository as never);
+
+    const report = await service.getFinance(1n, {});
+    expect(repository.findPaidOrders).toHaveBeenCalledWith(9n, {});
+    expect(report.summary).toEqual({ ticket_sales: 200000, discount: 10000, service_fee: 10000, tax: 22000, total: 222000, orders: 3, tickets: 4, net: 190000 });
+    expect(report.events).toEqual([
+      { id: 3n, title: "Jazz", ticket_sales: 200000, tickets: 2, orders: 1 },
+      { id: 4n, title: "Rock", ticket_sales: 0, tickets: 2, orders: 1 },
+    ]);
+    expect(report.transactions[0]).toMatchObject({ order_number: "ORD-2", event: "Jazz", tickets: 2, total: 222000, payment_method: null });
+    expect(report.transactions[1]).toMatchObject({ payment_method: "qris", paid_at: new Date("2026-12-01T01:00:00Z") });
+    expect(report.transactions[2]).toMatchObject({ event: null, total: 0 });
+  });
 });
 
 describe("CartService", () => {
