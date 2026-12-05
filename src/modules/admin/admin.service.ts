@@ -38,6 +38,7 @@ export class AdminService {
     if (!result.event) {
       throw new ConflictError("Hanya event dengan status pending_review yang dapat ditolak");
     }
+    emitToAll("event:rejected", { id: result.event.id, public_id: result.event.public_id, title: result.event.title });
     return result.event;
   }
 
