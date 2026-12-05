@@ -932,6 +932,8 @@ model seat_maps {
   event_id   BigInt    @unique
   width      Int
   height     Int
+  // Elemen non-kursi (panggung, pintu, toilet, ...); tidak berelasi dengan kursi/tiket.
+  shapes     Json      @default("[]")
   version    Int       @default(1)
   created_at DateTime  @default(now())
   updated_at DateTime? @updatedAt
@@ -950,6 +952,9 @@ model seat_sections {
   y              Int
   width          Int
   height         Int
+  // rect, circle, curve, curve-flip; kursi digambar di dalam bentuk ini.
+  shape          String  @default("rect")
+  rotation       Int     @default(0)
   sort_order     Int     @default(0)
 
   seatMap    seat_maps     @relation(fields: [seat_map_id], references: [id], onDelete: Cascade)

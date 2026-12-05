@@ -15,6 +15,8 @@ export const seatMapSchema = z.object({
         y: coordinate,
         width: size,
         height: size,
+        shape: z.enum(["rect", "circle", "curve", "curve-flip"]).optional(),
+        rotation: z.coerce.number().int().min(-360).max(360).optional(),
         sort_order: z.coerce.number().int().min(0).max(10_000).optional(),
       }),
     )

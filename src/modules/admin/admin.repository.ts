@@ -8,7 +8,7 @@ export class AdminRepository {
       const event = await tx.events.findUnique({
         where: { id: eventId },
         include: {
-          organizer: { select: { status: true } },
+          organizer: { select: { status: true, user_id: true } },
           _count: { select: { documents: true } },
         },
       });
@@ -41,13 +41,24 @@ export class AdminRepository {
         },
       });
 
-      return { event: updated, currentStatus: event.status, organizerStatus: event.organizer.status };
+      const notification = await tx.notifications.create({
+        data: {
+          user_id: event.organizer.user_id,
+          title: "Event disetujui",
+          message: `${updated.title} disetujui admin dan sudah tayang.`,
+          type: "event",
+          reference_type: "event",
+          reference_id: eventId,
+        },
+      });
+
+      return { event: updated, currentStatus: event.status, organizerStatus: event.organizer.status, notification };
     });
   }
 
   async rejectEvent(eventId: bigint, adminId: bigint, reason: string) {
     return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const event = await tx.events.findUnique({ where: { id: eventId }, select: { status: true } });
+      const event = await tx.events.findUnique({ where: { id: eventId }, select: { status: true, organizer: { select: { user_id: true } } } });
       if (!event) return null;
       // Status dicek di dalam transaksi agar tidak bentrok dengan persetujuan bersamaan.
       if (event.status !== "pending_review") return { event: null, currentStatus: event.status };
@@ -68,7 +79,18 @@ export class AdminRepository {
         },
       });
 
-      return { event: updated, currentStatus: event.status };
+      const notification = await tx.notifications.create({
+        data: {
+          user_id: event.organizer.user_id,
+          title: "Event ditolak",
+          message: `${updated.title} ditolak admin: ${reason}`,
+          type: "event",
+          reference_type: "event",
+          reference_id: eventId,
+        },
+      });
+
+      return { event: updated, currentStatus: event.status, notification };
     });
   }
 

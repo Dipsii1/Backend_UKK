@@ -1,0 +1,1 @@
+ALTER TABLE "seat_maps" ADD COLUMN "shapes" JSONB NOT NULL DEFAULT '[]';

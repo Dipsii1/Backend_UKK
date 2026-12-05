@@ -186,7 +186,7 @@ describe("UserService", () => {
 describe("AdminService", () => {
   it("approves a pending event through the repository", async () => {
     const event = { id: 5n, status: "published" };
-    const repository = { approveEvent: vi.fn().mockResolvedValue({ event, currentStatus: "pending_review" }) };
+    const repository = { approveEvent: vi.fn().mockResolvedValue({ event, currentStatus: "pending_review", notification: { user_id: 3n } }) };
     const service = new AdminService(repository as never);
 
     await expect(service.approveEvent(5n, 1n)).resolves.toEqual(event);

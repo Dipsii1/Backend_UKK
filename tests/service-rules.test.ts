@@ -178,7 +178,7 @@ describe("AdminService rules", () => {
   const make = (overrides: Record<string, unknown> = {}) => {
     const repository = {
       approveEvent: vi.fn(),
-      rejectEvent: vi.fn().mockResolvedValue({ event: { id: 5n, status: "rejected" }, currentStatus: "pending_review" }),
+      rejectEvent: vi.fn().mockResolvedValue({ event: { id: 5n, status: "rejected" }, currentStatus: "pending_review", notification: { user_id: 3n } }),
       findEvents: vi.fn().mockResolvedValue({ data: [], total: 21 }),
       findUsers: vi.fn().mockResolvedValue({ data: [], total: 11 }),
       setUserActive: vi.fn().mockResolvedValue({ id: 4n }),

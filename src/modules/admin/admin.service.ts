@@ -1,7 +1,7 @@
 import type { OrganizerStatus } from "../../generated/prisma/client.js";
 import { ConflictError, NotFoundError, ValidationError } from "../../utils/app-error.js";
 import { AdminRepository } from "./admin.repository.js";
-import { emitToAll } from "../../lib/socket.js";
+import { emitToAll, emitToUser } from "../../lib/socket.js";
 import { documentStorage, ORGANIZER_DOCUMENT_TYPES } from "../../utils/document-storage.js";
 import type { EventQuery, OrganizerQuery, TransactionLogQuery, UserQuery } from "./admin.types.js";
 
@@ -29,6 +29,7 @@ export class AdminService {
     }
     // Client yang terhubung me-refresh daftar event tanpa restart aplikasi.
     emitToAll("event:published", { id: result.event.id, public_id: result.event.public_id, title: result.event.title });
+    emitToUser(result.notification.user_id, "notification:new", result.notification);
     return result.event;
   }
 
@@ -38,7 +39,9 @@ export class AdminService {
     if (!result.event) {
       throw new ConflictError("Hanya event dengan status pending_review yang dapat ditolak");
     }
-    emitToAll("event:rejected", { id: result.event.id, public_id: result.event.public_id, title: result.event.title });
+    // Hanya ke organizer pemilik: penolakan tidak perlu disiarkan.
+    emitToUser(result.notification.user_id, "event:rejected", { id: result.event.id, public_id: result.event.public_id, title: result.event.title });
+    emitToUser(result.notification.user_id, "notification:new", result.notification);
     return result.event;
   }
 

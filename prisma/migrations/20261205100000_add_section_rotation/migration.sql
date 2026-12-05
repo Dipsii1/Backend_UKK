@@ -1,0 +1,1 @@
+ALTER TABLE "seat_sections" ADD COLUMN "rotation" INTEGER NOT NULL DEFAULT 0;

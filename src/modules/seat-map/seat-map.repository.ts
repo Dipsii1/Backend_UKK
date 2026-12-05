@@ -71,6 +71,7 @@ export class SeatMapRepository {
         event_id: true,
         width: true,
         height: true,
+        shapes: true,
         version: true,
         sections: {
           orderBy: { sort_order: "asc" },
@@ -127,16 +128,20 @@ export class SeatMapRepository {
         });
         if (count !== ticketTypeIds.length) return { reason: "ticket_mismatch" as const };
       }
+      // id berurutan agar klien punya key stabil per elemen.
+      const shapes = (data.shapes ?? []).map((shape, index) => ({ id: String(index + 1), ...shape }));
       const map = await tx.seat_maps.upsert({
         where: { event_id: eventId },
         create: {
           event_id: eventId,
           width: data.width,
           height: data.height,
+          shapes,
         },
         update: {
           width: data.width,
           height: data.height,
+          shapes,
           version: { increment: 1 },
         },
       });
@@ -160,6 +165,8 @@ export class SeatMapRepository {
               y: section.y,
               width: section.width,
               height: section.height,
+              shape: section.shape ?? "rect",
+              rotation: section.rotation ?? 0,
               sort_order: section.sort_order ?? 0,
             },
           }),
