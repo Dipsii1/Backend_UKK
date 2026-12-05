@@ -309,6 +309,13 @@ export class CartRepository {
 
         const found = await tx.vouchers.findUnique({ where: { code: voucherCode } });
         if (!found) return { reason: "invalid_voucher" as const };
+        // Voucher organizer hanya berlaku bila semua tiket di keranjang dari event (dan kelas tiket) voucher itu.
+        if (found.event_id !== null && items.some((item) => item.ticketType.event_id !== found.event_id)) {
+          return { reason: "invalid_voucher" as const };
+        }
+        if (found.ticket_type_id !== null && items.some((item) => item.ticket_type_id !== found.ticket_type_id)) {
+          return { reason: "invalid_voucher" as const };
+        }
 
         const snapshot = {
           id: found.id,

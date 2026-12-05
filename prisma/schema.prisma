@@ -460,6 +460,7 @@ model events {
   ticketScans    ticket_scans[]
   eventTags      event_tags[]
   ticketTypes    ticket_types[]
+  vouchers       vouchers[]
   documents      event_documents[]
   seatMap        seat_maps?
 
@@ -682,6 +683,7 @@ model ticket_types {
   tickets      tickets[]
   seatSections seat_sections[]
   seats        seats[]
+  vouchers     vouchers[]
 
   @@index([event_id])
   @@index([status])
@@ -811,10 +813,20 @@ model vouchers {
 
   is_active Boolean @default(true)
 
+  // null = voucher platform; terisi = voucher milik organizer, hanya untuk event itu.
+  event_id BigInt?
+  event    events? @relation(fields: [event_id], references: [id], onDelete: Cascade)
+  // terisi = hanya untuk kelas tiket ini.
+  ticket_type_id BigInt?
+  ticketType     ticket_types? @relation(fields: [ticket_type_id], references: [id], onDelete: Cascade)
+
   created_at DateTime  @default(now())
   updated_at DateTime? @updatedAt
 
   voucherUsages voucher_usages[]
+
+  @@index([event_id])
+  @@index([ticket_type_id])
 }
 
 model voucher_usages {

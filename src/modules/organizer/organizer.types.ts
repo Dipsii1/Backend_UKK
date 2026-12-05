@@ -40,3 +40,15 @@ export type TicketInput = {
 };
 
 export type EventDocumentType = (typeof EVENT_DOCUMENT_TYPES)[number];
+
+export type VoucherInput = {
+  event_id: bigint;
+  ticket_type_id?: bigint | null;
+  code: string;
+  discount_type: "percentage" | "fixed";
+  discount_value: number;
+  max_discount?: number | null;
+  quota?: number | null;
+  start_at?: Date | null;
+  end_at?: Date | null;
+};

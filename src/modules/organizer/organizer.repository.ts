@@ -246,4 +246,31 @@ export class OrganizerRepository {
       },
     });
   }
+
+  async listVouchers(organizerId: bigint) {
+    return prisma.vouchers.findMany({
+      where: { event: { organizer_id: organizerId } },
+      orderBy: { created_at: "desc" },
+      include: { event: { select: { id: true, title: true } }, ticketType: { select: { id: true, name: true } }, _count: { select: { voucherUsages: true } } },
+    });
+  }
+
+  async findVoucher(id: bigint, organizerId: bigint) {
+    return prisma.vouchers.findFirst({
+      where: { id, event: { organizer_id: organizerId } },
+      include: { _count: { select: { voucherUsages: true } } },
+    });
+  }
+
+  async createVoucher(data: Prisma.vouchersUncheckedCreateInput) {
+    return prisma.vouchers.create({ data });
+  }
+
+  async updateVoucher(id: bigint, data: Prisma.vouchersUncheckedUpdateInput) {
+    return prisma.vouchers.update({ where: { id }, data });
+  }
+
+  async deleteVoucher(id: bigint) {
+    return prisma.vouchers.delete({ where: { id } });
+  }
 }

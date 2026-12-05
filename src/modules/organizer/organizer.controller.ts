@@ -117,5 +117,22 @@ export class OrganizerController {
     const finance = await organizerService.getFinance(req.userId!, { from, to });
     sendSuccess(res, finance, "Laporan keuangan berhasil diambil");
   });
-}
 
+  static listVouchers = asyncHandler(async (req: Request, res: Response) => {
+    sendSuccess(res, await organizerService.listVouchers(req.userId!), "Daftar voucher berhasil diambil");
+  });
+
+  static createVoucher = asyncHandler(async (req: Request, res: Response) => {
+    sendSuccess(res, await organizerService.createVoucher(req.userId!, req.body), "Voucher berhasil dibuat", 201);
+  });
+
+  static updateVoucher = asyncHandler(async (req: Request, res: Response) => {
+    const id = BigInt(req.params.id as string);
+    sendSuccess(res, await organizerService.setVoucherActive(req.userId!, id, req.body.is_active), "Voucher berhasil diperbarui");
+  });
+
+  static deleteVoucher = asyncHandler(async (req: Request, res: Response) => {
+    await organizerService.deleteVoucher(req.userId!, BigInt(req.params.id as string));
+    res.status(204).send();
+  });
+}

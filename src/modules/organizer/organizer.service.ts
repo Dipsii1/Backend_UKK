@@ -1,6 +1,6 @@
 import { OrganizerRepository } from "./organizer.repository.js";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../utils/app-error.js";
-import type { EventDocumentType, EventInput, TicketInput } from "./organizer.types.js";
+import type { EventDocumentType, EventInput, TicketInput, VoucherInput } from "./organizer.types.js";
 import { toNumber } from "../../utils/currency.js";
 import { documentStorage, EVENT_DOCUMENT_TYPES, type DocumentFile } from "../../utils/document-storage.js";
 import { slugify } from "../../utils/text.js";
@@ -310,5 +310,45 @@ export class OrganizerService {
       transactions: transactions.slice(0, 50).map((row) => ({ ...row, discount: round(row.discount), service_fee: round(row.service_fee), tax: round(row.tax), total: round(row.total) })),
     };
   }
-}
 
+  async listVouchers(userId: bigint) {
+    const organizer = await this.organizerFor(userId);
+    const vouchers = await this.organizerRepo.listVouchers(organizer.id);
+    return vouchers.map(({ _count, ...voucher }) => ({ ...voucher, used: _count.voucherUsages }));
+  }
+
+  async createVoucher(userId: bigint, input: VoucherInput) {
+    const organizer = await this.organizerFor(userId, true);
+    const event = await this.organizerRepo.findEventByIdAndOrganizer(input.event_id, organizer.id);
+    if (!event) throw new NotFoundError("Festival tidak ditemukan");
+    if (input.ticket_type_id && !event.ticketTypes.some((ticket) => ticket.id === input.ticket_type_id)) {
+      throw new ValidationError("Kelas tiket bukan milik event ini");
+    }
+    if (input.discount_type === "percentage" && input.discount_value > 100) {
+      throw new ValidationError("Diskon persen maksimal 100");
+    }
+    if (input.start_at && input.end_at && input.end_at <= input.start_at) {
+      throw new ValidationError("Tanggal berakhir harus setelah tanggal mulai");
+    }
+    return this.organizerRepo.createVoucher({ ...input, code: input.code.toUpperCase() });
+  }
+
+  private async ownVoucher(userId: bigint, id: bigint) {
+    const organizer = await this.organizerFor(userId);
+    const voucher = await this.organizerRepo.findVoucher(id, organizer.id);
+    if (!voucher) throw new NotFoundError("Voucher tidak ditemukan");
+    return voucher;
+  }
+
+  async setVoucherActive(userId: bigint, id: bigint, isActive: boolean) {
+    await this.ownVoucher(userId, id);
+    return this.organizerRepo.updateVoucher(id, { is_active: isActive });
+  }
+
+  async deleteVoucher(userId: bigint, id: bigint) {
+    const voucher = await this.ownVoucher(userId, id);
+    // Voucher terpakai tetap disimpan agar riwayat pesanan utuh; nonaktifkan saja.
+    if (voucher._count.voucherUsages > 0) throw new ConflictError("Voucher sudah dipakai, nonaktifkan saja");
+    await this.organizerRepo.deleteVoucher(id);
+  }
+}

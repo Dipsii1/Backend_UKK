@@ -4,7 +4,7 @@ import { EventService } from "../src/modules/event/event.service.js";
 import { UserService } from "../src/modules/user/user.service.js";
 import { AuthService } from "../src/modules/auth/auth.service.js";
 import { NotFoundError, UnauthorizedError } from "../src/utils/app-error.js";
-import { ForbiddenError } from "../src/utils/app-error.js";
+import { ForbiddenError, ValidationError } from "../src/utils/app-error.js";
 import { OrganizerService } from "../src/modules/organizer/organizer.service.js";
 import { ConflictError } from "../src/utils/app-error.js";
 import { AdminService } from "../src/modules/admin/admin.service.js";
@@ -121,6 +121,40 @@ describe("OrganizerService", () => {
     expect(report.transactions[0]).toMatchObject({ order_number: "ORD-2", event: "Jazz", tickets: 2, total: 222000, payment_method: null });
     expect(report.transactions[1]).toMatchObject({ payment_method: "qris", paid_at: new Date("2026-12-01T01:00:00Z") });
     expect(report.transactions[2]).toMatchObject({ event: null, total: 0 });
+  });
+});
+
+describe("OrganizerService vouchers", () => {
+  const base = { event_id: 3n, code: "hemat10", discount_type: "percentage" as const, discount_value: 10 };
+  const repo = (voucher: unknown = { id: 5n, _count: { voucherUsages: 0 } }) => ({
+    findByOwnerId: vi.fn().mockResolvedValue({ id: 9n, status: "verified" }),
+    findEventByIdAndOrganizer: vi.fn().mockImplementation(async (id: bigint) => (id === 3n ? { id, ticketTypes: [{ id: 7n }] } : null)),
+    listVouchers: vi.fn().mockResolvedValue([{ id: 5n, code: "A", _count: { voucherUsages: 2 } }]),
+    findVoucher: vi.fn().mockResolvedValue(voucher),
+    createVoucher: vi.fn().mockImplementation(async (data) => data),
+    updateVoucher: vi.fn().mockResolvedValue({ id: 5n, is_active: false }),
+    deleteVoucher: vi.fn(),
+  });
+
+  it("creates an uppercase voucher for an own event and lists usage counts", async () => {
+    const repository = repo();
+    const service = new OrganizerService(repository as never);
+    await expect(service.createVoucher(1n, base)).resolves.toMatchObject({ code: "HEMAT10", event_id: 3n });
+    await expect(service.listVouchers(1n)).resolves.toEqual([{ id: 5n, code: "A", used: 2 }]);
+    await expect(service.setVoucherActive(1n, 5n, false)).resolves.toEqual({ id: 5n, is_active: false });
+    await service.deleteVoucher(1n, 5n);
+    expect(repository.deleteVoucher).toHaveBeenCalledWith(5n);
+  });
+
+  it("rejects foreign events, invalid values, missing or used vouchers", async () => {
+    const service = new OrganizerService(repo() as never);
+    await expect(service.createVoucher(1n, { ...base, event_id: 4n })).rejects.toBeInstanceOf(NotFoundError);
+    await expect(service.createVoucher(1n, { ...base, ticket_type_id: 8n })).rejects.toBeInstanceOf(ValidationError);
+    await expect(service.createVoucher(1n, { ...base, ticket_type_id: 7n })).resolves.toMatchObject({ ticket_type_id: 7n });
+    await expect(service.createVoucher(1n, { ...base, discount_value: 120 })).rejects.toBeInstanceOf(ValidationError);
+    await expect(service.createVoucher(1n, { ...base, start_at: new Date("2026-12-02"), end_at: new Date("2026-12-01") })).rejects.toBeInstanceOf(ValidationError);
+    await expect(new OrganizerService(repo(null) as never).setVoucherActive(1n, 5n, true)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(new OrganizerService(repo({ id: 5n, _count: { voucherUsages: 1 } }) as never).deleteVoucher(1n, 5n)).rejects.toBeInstanceOf(ConflictError);
   });
 });
 

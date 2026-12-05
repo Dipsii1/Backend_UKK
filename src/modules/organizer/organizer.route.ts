@@ -10,6 +10,8 @@ import {
   eventUpdateSchema,
   ticketCreateSchema,
   ticketUpdateSchema,
+  voucherCreateSchema,
+  voucherUpdateSchema,
 } from "./organizer.validation.js";
 
 const router = Router();
@@ -41,5 +43,11 @@ router.get("/tickets/:id", requireNumericId, OrganizerController.getTicket);
 router.post("/tickets", validate(ticketCreateSchema), OrganizerController.createTicket);
 router.patch("/tickets/:id", requireNumericId, validate(ticketUpdateSchema), OrganizerController.updateTicket);
 router.delete("/tickets/:id", requireNumericId, OrganizerController.deleteTicket);
+
+// Promotions (event vouchers)
+router.get("/vouchers", OrganizerController.listVouchers);
+router.post("/vouchers", validate(voucherCreateSchema), OrganizerController.createVoucher);
+router.patch("/vouchers/:id", requireNumericId, validate(voucherUpdateSchema), OrganizerController.updateVoucher);
+router.delete("/vouchers/:id", requireNumericId, OrganizerController.deleteVoucher);
 
 export default router;

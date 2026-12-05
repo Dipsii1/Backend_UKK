@@ -58,3 +58,17 @@ export const ticketUpdateSchema = ticketCreateSchema.omit({ event_id: true }).pa
 export const eventDocumentParamsSchema = z.object({
   type: z.enum(EVENT_DOCUMENT_TYPES),
 });
+
+export const voucherCreateSchema = z.object({
+  event_id: z.coerce.bigint().positive(),
+  ticket_type_id: z.coerce.bigint().positive().nullish(),
+  code: z.string().trim().regex(/^[A-Za-z0-9_-]{3,32}$/, "Kode 3-32 huruf, angka, - atau _"),
+  discount_type: z.enum(["percentage", "fixed"]),
+  discount_value: z.coerce.number().positive(),
+  max_discount: z.coerce.number().positive().nullish(),
+  quota: z.coerce.number().int().positive().nullish(),
+  start_at: z.coerce.date().nullish(),
+  end_at: z.coerce.date().nullish(),
+});
+
+export const voucherUpdateSchema = z.object({ is_active: z.boolean() });
