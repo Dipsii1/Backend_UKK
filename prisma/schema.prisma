@@ -65,6 +65,22 @@ enum OrderStatus {
   refunded
 }
 
+enum OrganizerMemberRole {
+  project_manager
+  show_director
+  finance_admin
+  stage_manager
+  technical_crew
+  production_crew
+  creative
+  liaison_officer
+  front_of_house
+  logistics
+  security
+  marketing
+  documentation
+}
+
 enum DiscountType {
   percentage
   fixed
@@ -208,6 +224,7 @@ model users {
   activityLogs       activity_logs[]
   seatReservations   seat_reservations[]
   approvedEvents     events[]              @relation("approvedBy")
+  organizerMembership organizer_members?
 
   @@index([role_id])
   @@index([is_active])
@@ -319,8 +336,25 @@ model organizers {
   owner     users                 @relation(fields: [user_id], references: [id])
   events    events[]
   documents organizer_documents[]
+  members   organizer_members[]
 
   @@index([status])
+}
+
+// Anggota tim organizer; akun anggota ber-role organizer dan memakai data organizer pemilik.
+model organizer_members {
+  id           BigInt              @id @default(autoincrement())
+  organizer_id BigInt
+  user_id      BigInt              @unique
+  role         OrganizerMemberRole @default(documentation)
+
+  created_at DateTime  @default(now())
+  updated_at DateTime? @updatedAt
+
+  organizer organizers @relation(fields: [organizer_id], references: [id], onDelete: Cascade)
+  user      users      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([organizer_id])
 }
 
 // 

@@ -1,11 +1,12 @@
 import { prisma } from "../../lib/prisma.js";
-import type { Prisma } from "../../generated/prisma/client.js";
+import { organizerAccess } from "../../utils/organizer-access.js";
+import type { OrganizerMemberRole, Prisma } from "../../generated/prisma/client.js";
 import type { StoredDocument } from "../../utils/document-storage.js";
 import type { EventDocumentType } from "./organizer.types.js";
 
 export class OrganizerRepository {
   async findByOwnerId(userId: bigint) {
-    return prisma.organizers.findFirst({ where: { user_id: userId } });
+    return prisma.organizers.findFirst({ where: organizerAccess(userId) });
   }
 
   async findCategories() {
@@ -28,7 +29,7 @@ export class OrganizerRepository {
 
   async findProfileByOwnerId(userId: bigint) {
     const organizer = await prisma.organizers.findFirst({
-      where: { user_id: userId },
+      where: organizerAccess(userId),
       include: {
         documents: { select: { type: true } },
         owner: { select: { email: true } },
@@ -272,5 +273,47 @@ export class OrganizerRepository {
 
   async deleteVoucher(id: bigint) {
     return prisma.vouchers.delete({ where: { id } });
+  }
+
+  async listTeam(organizerId: bigint) {
+    const person = { select: { email: true, userProfiles: { select: { full_name: true }, take: 1 } } };
+    return prisma.organizers.findUnique({
+      where: { id: organizerId },
+      select: { owner: person, members: { orderBy: { created_at: "asc" }, select: { id: true, user_id: true, role: true, created_at: true, user: person } } },
+    });
+  }
+
+  async createMember(organizerId: bigint, data: { email: string; password: string; full_name: string; role: OrganizerMemberRole }) {
+    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const role = await tx.roles.upsert({ where: { name: "organizer" }, update: {}, create: { name: "organizer" } });
+      // Dibuat organizer, jadi email dianggap terverifikasi; anggota wajib ganti kata sandi sementara.
+      const user = await tx.users.create({ data: { email: data.email, password: data.password, role_id: role.id, email_verified: true } });
+      await tx.user_profiles.create({ data: { user_id: user.id, full_name: data.full_name } });
+      return tx.organizer_members.create({ data: { organizer_id: organizerId, user_id: user.id, role: data.role } });
+    });
+  }
+
+  async findMember(id: bigint, organizerId: bigint) {
+    return prisma.organizer_members.findFirst({ where: { id, organizer_id: organizerId } });
+  }
+
+  async updateMemberRole(id: bigint, role: OrganizerMemberRole) {
+    return prisma.organizer_members.update({ where: { id }, data: { role } });
+  }
+
+  async resetMemberPassword(userId: bigint, password: string) {
+    await prisma.$transaction([
+      prisma.users.update({ where: { id: userId }, data: { password } }),
+      prisma.refresh_tokens.updateMany({ where: { user_id: userId, revoked_at: null }, data: { revoked_at: new Date() } }),
+    ]);
+  }
+
+  async removeMember(id: bigint, userId: bigint) {
+    // Akun dinonaktifkan agar tidak bisa masuk ke workspace tanpa organizer.
+    await prisma.$transaction([
+      prisma.organizer_members.delete({ where: { id } }),
+      prisma.users.update({ where: { id: userId }, data: { is_active: false } }),
+      prisma.refresh_tokens.updateMany({ where: { user_id: userId, revoked_at: null }, data: { revoked_at: new Date() } }),
+    ]);
   }
 }

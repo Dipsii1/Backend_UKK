@@ -1,3 +1,4 @@
+import { organizerAccess } from "../../utils/organizer-access.js";
 import { prisma } from "../../lib/prisma.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import type { ChartInterval, ChartScope, DateRange, SalesBucketRow, SalesTotals } from "./analytics.types.js";
@@ -42,7 +43,7 @@ const eventWhere = (scope: ChartScope): Prisma.eventsWhereInput => ({
 export class AnalyticsRepository {
   async findOrganizerByOwnerId(userId: bigint) {
     return prisma.organizers.findFirst({
-      where: { user_id: userId },
+      where: organizerAccess(userId),
       select: { id: true },
     });
   }

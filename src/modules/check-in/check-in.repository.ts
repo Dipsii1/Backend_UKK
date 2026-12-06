@@ -13,7 +13,7 @@ export class CheckInRepository {
         gate_open_at: true,
         start_at: true,
         end_at: true,
-        organizer: { select: { user_id: true, status: true } },
+        organizer: { select: { user_id: true, status: true, members: { select: { user_id: true, role: true } } } },
       },
     });
   }

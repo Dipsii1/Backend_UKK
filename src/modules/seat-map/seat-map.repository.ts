@@ -1,3 +1,4 @@
+import { organizerAccess } from "../../utils/organizer-access.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { toNumber } from "../../utils/currency.js";
@@ -37,7 +38,7 @@ export class SeatMapRepository {
     return prisma.seat_maps.findFirst({
       where: {
         event_id: eventId,
-        event: { organizer: { user_id: userId } },
+        event: { organizer: organizerAccess(userId) },
       },
       include: {
         sections: {
@@ -104,7 +105,7 @@ export class SeatMapRepository {
         where: {
           id: eventId,
           organizer: {
-            user_id: userId,
+            ...organizerAccess(userId),
             status: "verified",
           },
         },

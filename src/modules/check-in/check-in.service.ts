@@ -1,3 +1,4 @@
+import { canCheckIn } from "../../utils/organizer-access.js";
 import { CheckInRepository } from "./check-in.repository.js";
 import { AppError } from "../../utils/app-error.js";
 import type { CheckInInput, CheckInReason, CheckInRules } from "./check-in.types.js";
@@ -33,7 +34,9 @@ export class CheckInService {
   async checkIn(userId: bigint, role: string | undefined, input: CheckInInput) {
     const event = await this.checkInRepo.findEvent(input.event_id);
     if (!event) throw new AppError(404, "EVENT_NOT_FOUND", "Event tidak ditemukan");
-    if (role !== "admin" && (event.organizer.user_id !== userId || event.organizer.status !== "verified")) {
+    // Pemilik, atau anggota tim yang aksesnya mencakup check-in.
+    const staff = event.organizer.user_id === userId || (event.organizer.members ?? []).some((member) => member.user_id === userId && canCheckIn(member.role));
+    if (role !== "admin" && (!staff || event.organizer.status !== "verified")) {
       throw new AppError(403, "CHECKIN_FORBIDDEN", "Anda tidak memiliki akses check-in untuk event ini");
     }
 

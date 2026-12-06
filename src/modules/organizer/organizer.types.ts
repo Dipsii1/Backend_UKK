@@ -1,3 +1,4 @@
+import type { TeamRole } from "../../utils/organizer-access.js";
 import type { EVENT_DOCUMENT_TYPES } from "../../utils/document-storage.js";
 
 export type EventVenueInput = {
@@ -52,3 +53,5 @@ export type VoucherInput = {
   start_at?: Date | null;
   end_at?: Date | null;
 };
+
+export type MemberInput = { email: string; full_name: string; role: TeamRole };

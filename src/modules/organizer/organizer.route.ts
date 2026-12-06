@@ -5,6 +5,7 @@ import { authenticate, authorize } from "../../middlewares/auth.middleware.js";
 import { validate } from "../../middlewares/error.middleware.js";
 import { requireNumericId } from "../../middlewares/security.middleware.js";
 import { uploadDocuments } from "../../middlewares/upload.middleware.js";
+import { organizerRoleGuard } from "../../utils/organizer-access.js";
 import {
   eventCreateSchema,
   eventUpdateSchema,
@@ -12,12 +13,14 @@ import {
   ticketUpdateSchema,
   voucherCreateSchema,
   voucherUpdateSchema,
+  memberCreateSchema,
+  memberUpdateSchema,
 } from "./organizer.validation.js";
 
 const router = Router();
 
 // Organizer only
-router.use(authenticate, authorize("organizer"));
+router.use(authenticate, authorize("organizer"), organizerRoleGuard);
 
 // Festival management
 router.get("/categories", OrganizerController.listCategories);
@@ -49,5 +52,12 @@ router.get("/vouchers", OrganizerController.listVouchers);
 router.post("/vouchers", validate(voucherCreateSchema), OrganizerController.createVoucher);
 router.patch("/vouchers/:id", requireNumericId, validate(voucherUpdateSchema), OrganizerController.updateVoucher);
 router.delete("/vouchers/:id", requireNumericId, OrganizerController.deleteVoucher);
+
+// Team (role guard: viewer read-only, team changes owner/admin only)
+router.get("/team", OrganizerController.listTeam);
+router.post("/team", validate(memberCreateSchema), OrganizerController.addMember);
+router.patch("/team/:id", requireNumericId, validate(memberUpdateSchema), OrganizerController.updateMember);
+router.post("/team/:id/reset-password", requireNumericId, OrganizerController.resetMemberPassword);
+router.delete("/team/:id", requireNumericId, OrganizerController.removeMember);
 
 export default router;

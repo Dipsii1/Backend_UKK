@@ -1,3 +1,4 @@
+import { organizerRoleGuard } from "../../utils/organizer-access.js";
 import { Router } from "express";
 import { authenticate, authorize } from "../../middlewares/auth.middleware.js";
 import { validate } from "../../middlewares/error.middleware.js";
@@ -13,7 +14,7 @@ const buyerRouter = Router();
 router.get("/events/:id/seat-map", requireNumericId, SeatMapController.getPublic);
 
 // Organizer only - React-Konva editor
-organizerRouter.use(authenticate, authorize("organizer"));
+organizerRouter.use(authenticate, authorize("organizer"), organizerRoleGuard);
 organizerRouter.get("/event/:id/seat-map", requireNumericId, SeatMapController.getOrganizer);
 organizerRouter.put(
   "/event/:id/seat-map",

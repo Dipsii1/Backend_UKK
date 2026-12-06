@@ -203,6 +203,12 @@ describe("Check-in with QR token", () => {
     await expect(missing.service.checkIn(7n, "organizer", input)).rejects.toMatchObject({ statusCode: 404, code: "EVENT_NOT_FOUND" });
     expect(other.repository.checkIn).not.toHaveBeenCalled();
   });
+
+  it("lets check-in crew scan tickets but not view-only crew", async () => {
+    const team = { ...event, organizer: { user_id: 7n, status: "verified", members: [{ user_id: 8n, role: "front_of_house" }, { user_id: 9n, role: "documentation" }] } };
+    await expect(serviceFor("ok", team).service.checkIn(8n, "organizer", input)).resolves.toMatchObject({ status: "USED" });
+    await expect(serviceFor("ok", team).service.checkIn(9n, "organizer", input)).rejects.toMatchObject({ code: "CHECKIN_FORBIDDEN" });
+  });
 });
 
 describe("Buyer e-tickets", () => {

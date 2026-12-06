@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { EVENT_DOCUMENT_TYPES } from "../../utils/document-storage.js";
+import { TEAM_ROLE_KEYS } from "../../utils/organizer-access.js";
 
 const optionalString = z.string().trim().min(1).optional();
 const optionalDate = z.coerce.date().optional();
@@ -72,3 +73,13 @@ export const voucherCreateSchema = z.object({
 });
 
 export const voucherUpdateSchema = z.object({ is_active: z.boolean() });
+
+const memberRole = z.enum(TEAM_ROLE_KEYS);
+
+export const memberCreateSchema = z.object({
+  email: z.string().trim().email().max(255),
+  full_name: z.string().trim().min(1).max(255),
+  role: memberRole,
+});
+
+export const memberUpdateSchema = z.object({ role: memberRole });

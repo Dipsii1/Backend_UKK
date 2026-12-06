@@ -1,12 +1,21 @@
 import { OrganizerRepository } from "./organizer.repository.js";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../utils/app-error.js";
-import type { EventDocumentType, EventInput, TicketInput, VoucherInput } from "./organizer.types.js";
+import type { EventDocumentType, EventInput, MemberInput, TicketInput, VoucherInput } from "./organizer.types.js";
+import { randomBytes } from "node:crypto";
+import bcrypt from "bcrypt";
+import { env } from "../../config/env.js";
 import { toNumber } from "../../utils/currency.js";
 import { documentStorage, EVENT_DOCUMENT_TYPES, type DocumentFile } from "../../utils/document-storage.js";
 import { slugify } from "../../utils/text.js";
 
 // Event hanya bisa diubah strukturnya sebelum diajukan / setelah ditolak.
 const EDITABLE_EVENT_STATUSES = ["draft", "rejected"];
+
+// Kata sandi sementara ditampilkan sekali ke pengelola tim; yang disimpan hanya hash-nya.
+const temporaryPassword = async () => {
+  const password = randomBytes(9).toString("base64url");
+  return { password, hash: await bcrypt.hash(password, env.BCRYPT_ROUNDS) };
+};
 
 export class OrganizerService {
   constructor(private readonly organizerRepo: OrganizerRepository = new OrganizerRepository()) {}
@@ -350,5 +359,49 @@ export class OrganizerService {
     // Voucher terpakai tetap disimpan agar riwayat pesanan utuh; nonaktifkan saja.
     if (voucher._count.voucherUsages > 0) throw new ConflictError("Voucher sudah dipakai, nonaktifkan saja");
     await this.organizerRepo.deleteVoucher(id);
+  }
+
+  async listTeam(userId: bigint) {
+    const organizer = await this.organizerFor(userId);
+    const team = await this.organizerRepo.listTeam(organizer.id);
+    const person = (user: { email: string; userProfiles: { full_name: string | null }[] }) => ({ email: user.email, full_name: user.userProfiles[0]?.full_name ?? null });
+    const members = (team?.members ?? []).map(({ user, ...member }) => ({ ...member, ...person(user) }));
+    return {
+      me: organizer.user_id === userId ? "owner" : (team?.members.find((member) => member.user_id === userId)?.role ?? null),
+      owner: team ? person(team.owner) : null,
+      members: members.map(({ user_id: _userId, ...member }) => member),
+    };
+  }
+
+  async addMember(userId: bigint, input: MemberInput) {
+    const organizer = await this.organizerFor(userId);
+    const { password, hash } = await temporaryPassword();
+    const member = await this.organizerRepo.createMember(organizer.id, { ...input, email: input.email.toLowerCase(), password: hash });
+    return { ...member, email: input.email.toLowerCase(), full_name: input.full_name, temporary_password: password };
+  }
+
+  private async ownMember(userId: bigint, id: bigint) {
+    const organizer = await this.organizerFor(userId);
+    const member = await this.organizerRepo.findMember(id, organizer.id);
+    if (!member) throw new NotFoundError("Anggota tidak ditemukan");
+    if (member.user_id === userId) throw new ForbiddenError("Tidak bisa mengubah peran atau menghapus diri sendiri");
+    return member;
+  }
+
+  async setMemberRole(userId: bigint, id: bigint, role: MemberInput["role"]) {
+    await this.ownMember(userId, id);
+    return this.organizerRepo.updateMemberRole(id, role);
+  }
+
+  async resetMemberPassword(userId: bigint, id: bigint) {
+    const member = await this.ownMember(userId, id);
+    const { password, hash } = await temporaryPassword();
+    await this.organizerRepo.resetMemberPassword(member.user_id, hash);
+    return { temporary_password: password };
+  }
+
+  async removeMember(userId: bigint, id: bigint) {
+    const member = await this.ownMember(userId, id);
+    await this.organizerRepo.removeMember(id, member.user_id);
   }
 }

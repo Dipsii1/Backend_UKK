@@ -135,4 +135,27 @@ export class OrganizerController {
     await organizerService.deleteVoucher(req.userId!, BigInt(req.params.id as string));
     res.status(204).send();
   });
+
+  static listTeam = asyncHandler(async (req: Request, res: Response) => {
+    sendSuccess(res, await organizerService.listTeam(req.userId!), "Daftar tim berhasil diambil");
+  });
+
+  static addMember = asyncHandler(async (req: Request, res: Response) => {
+    sendSuccess(res, await organizerService.addMember(req.userId!, req.body), "Anggota berhasil ditambahkan", 201);
+  });
+
+  static updateMember = asyncHandler(async (req: Request, res: Response) => {
+    const id = BigInt(req.params.id as string);
+    sendSuccess(res, await organizerService.setMemberRole(req.userId!, id, req.body.role), "Peran anggota berhasil diubah");
+  });
+
+  static resetMemberPassword = asyncHandler(async (req: Request, res: Response) => {
+    const result = await organizerService.resetMemberPassword(req.userId!, BigInt(req.params.id as string));
+    sendSuccess(res, result, "Kata sandi anggota berhasil direset");
+  });
+
+  static removeMember = asyncHandler(async (req: Request, res: Response) => {
+    await organizerService.removeMember(req.userId!, BigInt(req.params.id as string));
+    res.status(204).send();
+  });
 }
