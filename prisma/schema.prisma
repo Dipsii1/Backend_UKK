@@ -39,6 +39,7 @@ enum EventDocumentType {
   crowd_permit // izin keramaian kepolisian, atau surat pengajuan + sewa venue
   artist_confirmation // kontrak / surat konfirmasi artis
   liability_statement // SPTJM
+  seat_map // gambar denah konser
 }
 
 enum EventStatus {

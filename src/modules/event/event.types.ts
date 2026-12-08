@@ -64,6 +64,7 @@ export type EventListResult = {
 
 export type EventDetail = EventItem & {
   description: string | null;
+  seat_map_image: string | null;
   poster: string | null;
   minimum_age: number | null;
   dress_code: string | null;

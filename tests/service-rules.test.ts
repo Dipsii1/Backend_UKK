@@ -215,7 +215,7 @@ describe("AdminService rules", () => {
     expect(documents).toHaveLength(4);
     expect(documents[0]).toMatchObject({ url: "https://signed" });
     expect(documents[0]).not.toHaveProperty("storage_key");
-    await expect(service.getEventDocuments(5n)).resolves.toHaveLength(5);
+    await expect(service.getEventDocuments(5n)).resolves.toHaveLength(6);
     await expect(make({ findEventDocuments: vi.fn().mockResolvedValue(null) }).service.getEventDocuments(5n)).rejects.toBeInstanceOf(NotFoundError);
     await expect(make({ findOrganizerDocuments: vi.fn().mockResolvedValue(null) }).service.getOrganizerDocuments(4n)).rejects.toBeInstanceOf(NotFoundError);
   });

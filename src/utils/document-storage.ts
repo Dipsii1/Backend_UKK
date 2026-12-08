@@ -9,6 +9,7 @@ export const EVENT_DOCUMENT_TYPES = [
   "crowd_permit",
   "artist_confirmation",
   "liability_statement",
+  "seat_map",
 ] as const;
 
 export const DOCUMENT_MAX_BYTES = 5 * 1024 * 1024;

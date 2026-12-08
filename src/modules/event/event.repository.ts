@@ -1,3 +1,4 @@
+import { documentStorage } from "../../utils/document-storage.js";
 import { prisma } from "../../lib/prisma.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import type { EventQuery, EventListResult, EventDetail } from "./event.types.js";
@@ -184,6 +185,7 @@ export class EventRepository {
             },
           },
         },
+        documents: { where: { type: "seat_map" }, select: { storage_key: true, format: true }, take: 1 },
         ticketTypes: {
           select: {
             id: true,
@@ -208,9 +210,13 @@ export class EventRepository {
     });
 
     if (!event) return null;
+    const { documents, ...rest } = event;
+    // Gambar denah (tanpa kursi interaktif) dikirim sebagai signed URL berumur pendek.
+    const seatMapImage = documents[0] ? documentStorage.signedUrl(documents[0].storage_key, documents[0].format) : null;
 
     return {
-      ...event,
+      ...rest,
+      seat_map_image: seatMapImage,
       venue: {
         ...event.venue,
         latitude: toNumber(event.venue.latitude),
