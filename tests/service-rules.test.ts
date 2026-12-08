@@ -5,7 +5,7 @@ import { CartService } from "../src/modules/cart/cart.service.js";
 import { NotificationService } from "../src/modules/notification/notification.service.js";
 import { UserService } from "../src/modules/user/user.service.js";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../src/utils/app-error.js";
-import { documentStorage, EVENT_DOCUMENT_TYPES, ORGANIZER_DOCUMENT_TYPES } from "../src/utils/document-storage.js";
+import { documentStorage, EVENT_DOCUMENT_TYPES, imageStorage, ORGANIZER_DOCUMENT_TYPES } from "../src/utils/document-storage.js";
 
 vi.mock("../src/lib/socket.js", () => ({ emitToAll: vi.fn(), emitToRole: vi.fn(), emitToUser: vi.fn() }));
 
@@ -116,6 +116,23 @@ describe("OrganizerService rules", () => {
     const failing = make({ upsertEventDocument: vi.fn().mockRejectedValue(new Error("db down")) });
     await expect(failing.service.uploadEventDocument(1n, 5n, "cooperation_agreement", file)).rejects.toThrow("db down");
     expect(remove).toHaveBeenCalledWith("new");
+  });
+
+  it("uploads banner/poster as public images while draft/rejected; poster also fills thumbnail", async () => {
+    const png = { buffer: Buffer.from([0x89, 0x50]), originalname: "poster.png", mimetype: "image/png", size: 2 };
+    const upload = vi.spyOn(imageStorage, "upload").mockResolvedValue("https://res.cloudinary.com/x/poster.png");
+
+    const submitted = make({ findEventByIdAndOrganizer: vi.fn().mockResolvedValue({ ...draftEvent, status: "published" }) });
+    await expect(submitted.service.uploadEventImage(1n, 5n, "poster", png)).rejects.toBeInstanceOf(ConflictError);
+    await expect(make().service.uploadEventImage(1n, 5n, "banner", { ...png, mimetype: "application/pdf" })).rejects.toBeInstanceOf(ValidationError);
+    expect(upload).not.toHaveBeenCalled();
+
+    const { service, repository } = make();
+    await expect(service.uploadEventImage(1n, 5n, "poster", png)).resolves.toEqual({ poster: "https://res.cloudinary.com/x/poster.png" });
+    expect(upload).toHaveBeenCalledWith(png, "events/5/poster");
+    expect(repository.updateEvent).toHaveBeenCalledWith(5n, { poster: "https://res.cloudinary.com/x/poster.png", thumbnail: "https://res.cloudinary.com/x/poster.png" });
+    await service.uploadEventImage(1n, 5n, "banner", png);
+    expect(repository.updateEvent).toHaveBeenLastCalledWith(5n, { banner: "https://res.cloudinary.com/x/poster.png" });
   });
 
   it("refuses to delete events with sold tickets or orders", async () => {

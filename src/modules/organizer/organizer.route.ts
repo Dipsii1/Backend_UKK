@@ -36,6 +36,8 @@ router.post("/event/:id/submit", requireNumericId, OrganizerController.submitEve
 // Verification documents
 router.get("/event/:id/documents", requireNumericId, OrganizerController.listEventDocuments);
 router.put("/event/:id/documents/:type", requireNumericId, uploadDocuments(["file"]), OrganizerController.uploadEventDocument);
+// Banner dan poster (gambar publik untuk web dan app)
+router.put("/event/:id/images/:kind", requireNumericId, uploadDocuments(["file"]), OrganizerController.uploadEventImage);
 
 // Tickets and sales monitoring
 router.get("/event/:id/tickets", requireNumericId, OrganizerController.listTickets);

@@ -44,6 +44,24 @@ const configure = () => {
   });
 };
 
+export const EVENT_IMAGE_KINDS = ["banner", "poster"] as const;
+export type EventImageKind = (typeof EVENT_IMAGE_KINDS)[number];
+
+// Banner dan poster tampil publik di web dan app, jadi disimpan sebagai gambar publik; nama tetap per event sehingga unggah ulang menimpa file lama.
+export const imageStorage = {
+  async upload(file: DocumentFile, publicId: string): Promise<string> {
+    configure();
+    const result = await new Promise<UploadApiResponse>((resolve, reject) => {
+      cloudinary.uploader
+        .upload_stream({ public_id: `ukk-2026/${publicId}`, resource_type: "image", overwrite: true, invalidate: true }, (error, response) =>
+          error || !response ? reject(error ?? new Error("Upload Cloudinary gagal")) : resolve(response),
+        )
+        .end(file.buffer);
+    });
+    return result.secure_url;
+  },
+};
+
 // PDF, JPG, dan PNG adalah resource "image" di Cloudinary; type "private" membuat file hanya bisa diunduh lewat signed URL.
 export const documentStorage = {
   async upload(file: DocumentFile, folder: string): Promise<StoredDocument> {

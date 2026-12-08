@@ -142,6 +142,18 @@ describe("Controllers via HTTP routes", () => {
     expect(upload).toHaveBeenCalledTimes(1);
   });
 
+  it("uploads an event banner/poster and validates the image kind", async () => {
+    const upload = services.fn("organizer.uploadEventImage").mockResolvedValue({ banner: "https://img" });
+    const send = (kind: string) =>
+      request(app).put(`/api/v1/organizer/event/5/images/${kind}`).set("Authorization", `Bearer ${tokenFor("organizer")}`)
+        .attach("file", Buffer.from([0xff, 0xd8, 0xff, 0xe0]), { filename: "banner.jpg", contentType: "image/jpeg" });
+
+    expect((await send("banner")).status).toBe(200);
+    expect(upload).toHaveBeenCalledWith(ids.organizer, 5n, "banner", expect.objectContaining({ originalname: "banner.jpg", mimetype: "image/jpeg" }));
+    expect((await send("logo")).status).toBe(400);
+    expect(upload).toHaveBeenCalledTimes(1);
+  });
+
   it("validates the event reject reason and event list status", async () => {
     const admin = `Bearer ${tokenFor("admin")}`;
     expect((await request(app).put("/api/v1/admin/event/5/reject").set("Authorization", admin).send({ reason: "kurang" })).status).toBe(400);

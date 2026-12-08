@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { EVENT_DOCUMENT_TYPES } from "../../utils/document-storage.js";
+import { EVENT_DOCUMENT_TYPES, EVENT_IMAGE_KINDS } from "../../utils/document-storage.js";
 import { TEAM_ROLE_KEYS } from "../../utils/organizer-access.js";
 
 const optionalString = z.string().trim().min(1).optional();
@@ -58,6 +58,10 @@ export const ticketUpdateSchema = ticketCreateSchema.omit({ event_id: true }).pa
 
 export const eventDocumentParamsSchema = z.object({
   type: z.enum(EVENT_DOCUMENT_TYPES),
+});
+
+export const eventImageParamsSchema = z.object({
+  kind: z.enum(EVENT_IMAGE_KINDS),
 });
 
 export const voucherCreateSchema = z.object({

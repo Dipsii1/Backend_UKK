@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import bcrypt from "bcrypt";
 import { env } from "../../config/env.js";
 import { toNumber } from "../../utils/currency.js";
-import { documentStorage, EVENT_DOCUMENT_TYPES, type DocumentFile } from "../../utils/document-storage.js";
+import { documentStorage, EVENT_DOCUMENT_TYPES, imageStorage, type DocumentFile, type EventImageKind } from "../../utils/document-storage.js";
 import { slugify } from "../../utils/text.js";
 
 // Event hanya bisa diubah strukturnya sebelum diajukan / setelah ditolak.
@@ -185,6 +185,18 @@ export class OrganizerService {
     // shortcut: file lama dihapus best-effort; bila gagal tertinggal di Cloudinary. Tambah job cleanup bila volume besar.
     if (previous) await documentStorage.remove(previous.storage_key).catch(() => undefined);
     return documentStorage.toOutput(document);
+  }
+
+  // Poster sekaligus jadi thumbnail daftar event.
+  async uploadEventImage(userId: bigint, eventId: bigint, kind: EventImageKind, file: DocumentFile) {
+    const event = await this.editableEvent(userId, eventId);
+    this.assertEditable(event.status);
+    if (file.mimetype === "application/pdf") {
+      throw new ValidationError("Berkas tidak valid", [{ field: "file", message: "Gambar harus JPG atau PNG" }]);
+    }
+    const url = await imageStorage.upload(file, `events/${eventId}/${kind}`);
+    await this.organizerRepo.updateEvent(eventId, kind === "poster" ? { poster: url, thumbnail: url } : { banner: url });
+    return { [kind]: url };
   }
 
   async listTickets(userId: bigint, eventId: bigint) {

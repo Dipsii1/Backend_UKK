@@ -4,7 +4,7 @@ import { OrganizerService } from "./organizer.service.js";
 import { sendSuccess } from "../../utils/api-response.js";
 import { asyncHandler } from "../../utils/async-handler.js";
 import { paginationSchema, parseSchema } from "../../utils/validation.js";
-import { eventDocumentParamsSchema } from "./organizer.validation.js";
+import { eventDocumentParamsSchema, eventImageParamsSchema } from "./organizer.validation.js";
 
 const organizerService = new OrganizerService(new OrganizerRepository());
 
@@ -71,6 +71,14 @@ export class OrganizerController {
     const file = (req.files as Record<string, Express.Multer.File[]>).file[0];
     const document = await organizerService.uploadEventDocument(req.userId!, id, type, file);
     sendSuccess(res, document, "Berkas festival berhasil diunggah");
+  });
+
+  static uploadEventImage = asyncHandler(async (req: Request, res: Response) => {
+    const id = BigInt(req.params.id as string);
+    const { kind } = parseSchema(eventImageParamsSchema, { kind: req.params.kind });
+    const file = (req.files as Record<string, Express.Multer.File[]>).file[0];
+    const image = await organizerService.uploadEventImage(req.userId!, id, kind, file);
+    sendSuccess(res, image, "Gambar festival berhasil diunggah");
   });
 
   static listTickets = asyncHandler(async (req: Request, res: Response) => {
