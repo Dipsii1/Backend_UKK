@@ -81,7 +81,7 @@ describe("HTTP routes", () => {
     const register = await request(app).post("/api/v1/auth/register").send({ email: "invalid" });
     const login = await request(app).post("/api/v1/auth/login").send({ email: "invalid", password: "" });
     const refresh = await request(app).post("/api/v1/auth/refresh-token").send({});
-    expect([register.status, login.status, refresh.status]).toEqual([400, 400, 400]);
+    expect([register.status, login.status, refresh.status]).toEqual([400, 400, 401]);
   });
 
   it("registers a buyer and returns no password", async () => {

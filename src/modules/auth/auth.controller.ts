@@ -3,7 +3,7 @@ import { UserAuthRepository } from "./auth.repository.js";
 import { AuthService } from "./auth.service.js";
 import { sendSuccess } from "../../utils/api-response.js";
 import { asyncHandler } from "../../utils/async-handler.js";
-import { ValidationError } from "../../utils/app-error.js";
+import { UnauthorizedError, ValidationError } from "../../utils/app-error.js";
 import { env } from "../../config/env.js";
 import { ORGANIZER_DOCUMENT_TYPES } from "../../utils/document-storage.js";
 import type { OrganizerDocumentFiles, OrganizerDocumentType } from "./auth.types.js";
@@ -58,7 +58,7 @@ export class AuthController {
   static refreshToken = asyncHandler(async (req: Request, res: Response) => {
     const token = req.body.refreshToken ?? req.cookies?.refresh_token;
     if (!token) {
-      throw new ValidationError("Validasi gagal", [{ field: "refreshToken", message: "Refresh token wajib diisi" }]);
+      throw new UnauthorizedError("Sesi tidak ditemukan, silakan login ulang");
     }
     const result = await authService.refresh(token);
     res.cookie("refresh_token", result.refreshToken, cookieOptions);
