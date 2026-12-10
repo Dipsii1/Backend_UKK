@@ -171,7 +171,7 @@ export const authPaths = {
       summary: "Login",
       description:
         "Mengautentikasi pengguna dengan email dan password. " +
-        "Mengembalikan **accessToken** (Bearer, berlaku 15 menit) dan **refreshToken** (disimpan di cookie `refresh_token` HttpOnly, berlaku 7 hari). " +
+        "Mengembalikan **accessToken** (Bearer, berlaku 15 menit) dan **refreshToken** (disimpan di cookie `refresh_token` HttpOnly, berlaku 7 hari; juga di body bila header `X-Client: mobile`). " +
         "Login akan gagal jika akun tidak aktif atau email belum diverifikasi. " +
         "Kirim `role` (opsional) untuk membatasi login ke role tertentu; bila role akun berbeda, login ditolak (403) tanpa membuat sesi.",
       requestBody: {
@@ -227,7 +227,8 @@ export const authPaths = {
       description:
         "Menukar refresh token lama dengan pasangan token baru (access + refresh). " +
         "Refresh token lama langsung **direvoke** setelah digunakan (rotation). " +
-        "Token bisa dikirim via body JSON **atau** cookie `refresh_token`.",
+        "Token bisa dikirim via body JSON **atau** cookie `refresh_token`. " +
+        "Dengan header `X-Client: mobile`, refresh token baru juga dikembalikan di body.",
       requestBody: {
         content: {
           "application/json": {

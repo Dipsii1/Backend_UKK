@@ -185,6 +185,30 @@ describe("HTTP routes", () => {
     expect(response.body.data).not.toHaveProperty("refreshToken");
   });
 
+  it("returns the refresh token in the body only for mobile clients", async () => {
+    const password = await bcrypt.hash("Password123!", env.BCRYPT_ROUNDS);
+    prismaMock.users.findUnique.mockResolvedValueOnce({ ...buyer, password });
+    prismaMock.refresh_tokens.create.mockImplementationOnce(async ({ data }: { data: { token: string } }) => ({ token: data.token }));
+    const login = await request(app)
+      .post("/api/v1/auth/login")
+      .set("X-Client", "mobile")
+      .send({ email: buyer.email, password: "Password123!" });
+
+    prismaMock.refresh_tokens.findUnique.mockResolvedValueOnce({ id: 9n, revoked_at: null, expired_at: new Date(Date.now() + 60_000) });
+    prismaMock.users.findUnique.mockResolvedValueOnce(buyer);
+    prismaMock.refresh_tokens.updateMany.mockResolvedValueOnce({ count: 1 });
+    prismaMock.refresh_tokens.create.mockResolvedValueOnce({});
+    const refreshed = await request(app)
+      .post("/api/v1/auth/refresh-token")
+      .set("X-Client", "mobile")
+      .send({ refreshToken: login.body.data.refreshToken });
+
+    expect([login.status, refreshed.status]).toEqual([200, 200]);
+    expect(typeof login.body.data.refreshToken).toBe("string");
+    expect(typeof refreshed.body.data.refreshToken).toBe("string");
+    expect(refreshed.body.data.refreshToken).not.toBe(login.body.data.refreshToken);
+  });
+
   it("rejects inactive and unverified accounts", async () => {
     const password = await bcrypt.hash("Password123!", env.BCRYPT_ROUNDS);
     prismaMock.users.findUnique.mockResolvedValueOnce({ ...buyer, password, is_active: false });

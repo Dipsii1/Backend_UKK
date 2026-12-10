@@ -26,6 +26,9 @@ const cookieOptions = {
   maxAge: env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
 };
 
+// Aplikasi mobile tidak bisa mengandalkan cookie, jadi refresh token juga dikirim di body.
+const isMobileClient = (req: Request): boolean => req.get("x-client") === "mobile";
+
 export class AuthController {
   static register = asyncHandler(async (req: Request, res: Response) => {
     const result = await authService.register(req.body);
@@ -42,7 +45,15 @@ export class AuthController {
   static login = asyncHandler(async (req: Request, res: Response) => {
     const result = await authService.login(req.body);
     res.cookie("refresh_token", result.refreshToken, cookieOptions);
-    sendSuccess(res, { accessToken: result.accessToken, user: result.user }, "Login berhasil");
+    sendSuccess(
+      res,
+      {
+        accessToken: result.accessToken,
+        user: result.user,
+        ...(isMobileClient(req) && { refreshToken: result.refreshToken }),
+      },
+      "Login berhasil",
+    );
   });
 
   static profile = asyncHandler(async (req: Request, res: Response) => {
@@ -62,7 +73,11 @@ export class AuthController {
     }
     const result = await authService.refresh(token);
     res.cookie("refresh_token", result.refreshToken, cookieOptions);
-    sendSuccess(res, { accessToken: result.accessToken }, "Token berhasil diperbarui");
+    sendSuccess(
+      res,
+      { accessToken: result.accessToken, ...(isMobileClient(req) && { refreshToken: result.refreshToken }) },
+      "Token berhasil diperbarui",
+    );
   });
 
   static logout = asyncHandler(async (req: Request, res: Response) => {
