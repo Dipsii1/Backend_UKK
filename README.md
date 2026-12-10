@@ -118,7 +118,7 @@ CLOUDINARY_API_SECRET=rahasia
 
 > Prisma Client di-generate ke `src/generated/prisma`.
 
-**Akun seed** (password semua `12345678`): `admin@ukk.test` (admin), `organizer@ukk.test` (organizer verified), `organizer2@ukk.test` (organizer pending), `buyer@ukk.test`, `buyer2@ukk.test`, `buyer3@ukk.test` (buyer). Seed hanya untuk database kosong (setelah `migrate reset`), tidak idempotent.
+**Akun seed** (password semua `12345678`): `admin@ukk.test` (admin); organizer `organizer@ukk.test` (Nusantara Live, verified), `organizer3@ukk.test` (Arunika Creative, verified), `organizer2@ukk.test` (pending), `organizer4@ukk.test` (rejected), `organizer5@ukk.test` (suspended); anggota tim `pm@ukk.test` (project manager), `crew@ukk.test` & `crew2@ukk.test` (front of house, bisa check-in), `security@ukk.test`, `docs@ukk.test`, `finance@ukk.test`; buyer `buyer@ukk.test` s.d. `buyer8@ukk.test`, `unverified@ukk.test` (email belum diverifikasi), `inactive@ukk.test` (nonaktif). Seed hanya untuk database kosong (setelah `migrate reset`), tidak idempotent. Berkas verifikasi diunggah ke Cloudinary (private) saat seed; bila Cloudinary tidak tersedia, berkas dilewati.
 
 ## 🏗️ Arsitektur
 
@@ -387,6 +387,16 @@ Testing memakai Vitest, Supertest, dan `vitest-mock-extended`. Unit test memock 
 
 ## 📝 Changelog
 
+### 2026-12-11 — Seeder event musisi Indonesia & lari
+- Event seed diganti menjadi 12 event: konser Hindia, Reality Club, Nadin Amizah, Tulus, Sheila on 7, Bernadya, Barasuara (published), Dewa 19 (pending review), Kunto Aji (draft), serta Jakarta Night Run, Merdeka Fun Run, dan Surabaya Fun Run (sedang berlangsung, penjualan dibuka sampai event selesai).
+- Banner, poster, dan galeri memakai foto berlisensi bebas dari Wikimedia Commons (kredit lisensi di `alt_text` galeri). Seed mengunduh tiap foto sekali lalu mengunggahnya ke Cloudinary publik (`ukk-2026/seed/*`, overwrite saat seed ulang); bila gagal, URL Wikimedia asli dipakai.
+- Seed tidak lagi membuat order, pembayaran, e-ticket, check-in, cart, atau reservasi kursi; ticket type, seat map Hindia, dan voucher (`UKK2026`, `HEMAT50K`, `HINDIA20`, `RCVIP`, `LARI25`) tetap ada agar alur beli bisa dicoba.
+
+### 2026-12-10 — Seeder lengkap
+- `prisma/seed.ts` ditulis ulang mengikuti schema terbaru: 15 event (10 published termasuk 1 sedang berlangsung, pending review, draft, rejected, completed, cancelled) dengan banner, thumbnail, poster, galeri, sponsor (gambar picsum), detail, jadwal, tag, dan check-in device.
+- Mencakup 5 organizer (verified/pending/rejected/suspended) + berkas legalitas, anggota tim dengan jabatan kru, berkas event (termasuk `seat_map`), seat map Festival & Jazz (shapes, section `curve`/rotasi), gelombang tiket (early bird Jazz sold out → gelombang 2 terbuka), voucher platform/event/kelas tiket, order paid tersebar 60 hari untuk chart + pending/expired/cancelled/refunded, e-ticket, check-in & scan log (success/duplicate/invalid), cart aktif dengan ticket lock & reservasi kursi, notifikasi, push token, banner, audit & activity log.
+- `sold` setiap ticket type = unit order `pending` + `paid`; status kursi sinkron dengan order/cart.
+
 ### 2026-11-25 — Berkas verifikasi organizer & event
 - `POST /auth/register-organizer` kini `multipart/form-data` dan wajib melampirkan akta PT/CV, NIB, NPWP, serta KTP penanggung jawab. Berkas diunggah setelah cek duplikat email/slug; bila penulisan database gagal, file yang sudah terunggah dihapus kembali. **Breaking:** client lama yang mengirim JSON kini mendapat `400`.
 - Endpoint baru `GET /organizer/event/:id/documents` dan `PUT /organizer/event/:id/documents/:type` untuk PKS, izin venue, izin keramaian, konfirmasi artis, dan SPTJM (hanya saat `draft`/`rejected`; file lama dihapus saat diganti). Submit event ditolak `409` sampai kelima berkas ada.
@@ -497,7 +507,7 @@ Testing memakai Vitest, Supertest, dan `vitest-mock-extended`. Unit test memock 
 - Menambahkan modul `cart` pada `/api/v1/cart`: melihat keranjang, menambah/memperbarui item, menghapus item, dan checkout.
 - Penambahan item membuat reservasi tiket sementara selama 15 menit melalui tabel `ticket_locks`; item yang dihapus atau kadaluarsa tidak lagi menahan kuota.
 - Checkout memakai Prisma interactive transaction ber-isolasi `Serializable` dan row lock PostgreSQL (`FOR UPDATE`) untuk tipe tiket serta voucher. Stok hanya ditambah untuk order pending yang berhasil dibuat; order pending yang kadaluarsa dilepas secara aman pada transaksi cart/checkout berikutnya.
-- Checkout menghitung dan menyimpan snapshot `subtotal`, diskon voucher, admin fee Rp5.000, PPN 11%, dan `total`; voucher divalidasi untuk masa aktif, kuota global, dan satu kali penggunaan per user.
+- Checkout menghitung dan menyimpan snapshot `subtotal`, diskon voucher, admin fee Rp2.500, PPN 11%, dan `total`; voucher divalidasi untuk masa aktif, kuota global, dan satu kali penggunaan per user.
 - Menambahkan migrasi `20261122093000_add_ticket_locks` dan dokumentasi Swagger untuk endpoint Cart.
 - Menyelaraskan struktur modul Cart dengan modul lain: route → controller → service → repository, pola parsing validasi controller, dan middleware per endpoint.
 - Merapikan gaya `CartRepository` agar mengikuti repository lain: pemanggilan Prisma, transaction client eksplisit, dan query multiline yang mudah ditinjau.
