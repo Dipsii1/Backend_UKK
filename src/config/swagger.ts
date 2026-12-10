@@ -12,6 +12,7 @@ import { ticketPaths } from "./swagger/ticket.paths.js";
 import { notificationPaths } from "./swagger/notification.paths.js";
 import { seatMapPaths } from "./swagger/seat-map.paths.js";
 import { analyticsPaths } from "./swagger/analytics.paths.js";
+import { masterDataPaths } from "./swagger/master-data.paths.js";
 
 const swaggerDocument = {
   openapi: "3.0.0",
@@ -29,8 +30,9 @@ const swaggerDocument = {
     { name: "Tickets", description: "E-ticket milik buyer beserta QR" },
     { name: "Check-in", description: "Scan dan validasi QR e-ticket" },
     { name: "Seat maps", description: "Denah kursi organizer dan reservasi kursi buyer" },
+    { name: "Master data", description: "Kategori, tag, wilayah, venue, dan banner (kelola khusus admin)" },
   ],
-  paths: { ...healthPaths, ...authPaths, ...usersPaths, ...eventPaths, ...organizerPaths, ...adminPaths, ...cartPaths, ...paymentPaths, ...ticketPaths, ...notificationPaths, ...seatMapPaths, ...analyticsPaths },
+  paths: { ...healthPaths, ...authPaths, ...usersPaths, ...eventPaths, ...organizerPaths, ...adminPaths, ...cartPaths, ...paymentPaths, ...ticketPaths, ...notificationPaths, ...seatMapPaths, ...analyticsPaths, ...masterDataPaths },
   components: {
     securitySchemes: {
       bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" },

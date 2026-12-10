@@ -45,7 +45,7 @@ export const ticketCreateSchema = z.object({
   event_id: z.coerce.bigint().positive(),
   name: z.string().trim().min(1).max(255),
   description: optionalString,
-  price: z.coerce.number().nonnegative(),
+  price: z.coerce.number().int("Harga dalam rupiah utuh").nonnegative(),
   quota: z.coerce.number().int().nonnegative(),
   max_purchase: z.coerce.number().int().positive().max(100).optional(),
   wave: z.coerce.number().int().positive().max(100).optional(),

@@ -8,6 +8,7 @@ import { ForbiddenError, ValidationError } from "../src/utils/app-error.js";
 import { OrganizerService } from "../src/modules/organizer/organizer.service.js";
 import { ConflictError } from "../src/utils/app-error.js";
 import { AdminService } from "../src/modules/admin/admin.service.js";
+import { MasterDataService } from "../src/modules/master-data/master-data.service.js";
 import { CartService, cartRules } from "../src/modules/cart/cart.service.js";
 import { PaymentService, mapMidtransStatus, paymentRules } from "../src/modules/payment/payment.service.js";
 import { midtrans } from "../src/utils/midtrans.js";
@@ -107,15 +108,18 @@ describe("OrganizerService", () => {
         { order_number: "ORD-2", subtotal: 400000, discount: 20000, service_fee: 20000, tax: 44000, created_at: new Date("2026-12-02"), orderItems: [{ quantity: 2, subtotal: 200000, ...event(3n, "Jazz") }], payments: [] },
         { order_number: "ORD-1", subtotal: 0, discount: 0, service_fee: 0, tax: 0, created_at: new Date("2026-12-01"), orderItems: [{ quantity: 1, subtotal: 0, ...event(4n, "Rock") }, { quantity: 1, subtotal: 0, ...event(4n, "Rock") }], payments: [{ payment_method: "qris", paid_at: new Date("2026-12-01T01:00:00Z") }] },
         { order_number: "ORD-0", subtotal: 100000, discount: 0, service_fee: 5000, tax: 11000, created_at: new Date("2026-11-30"), orderItems: [], payments: [] },
+        // Voucher platform: diskon 10.000 ditanggung platform, bukan organizer.
+        { order_number: "ORD-P", subtotal: 50000, discount: 10000, service_fee: 5000, tax: 4950, created_at: new Date("2026-11-29"), orderItems: [{ quantity: 1, subtotal: 50000, ...event(3n, "Jazz") }], payments: [], voucherUsages: [{ voucher: { event_id: null } }] },
       ]),
     };
     const service = new OrganizerService(repository as never);
 
     const report = await service.getFinance(1n, {});
     expect(repository.findPaidOrders).toHaveBeenCalledWith(9n, {});
-    expect(report.summary).toEqual({ ticket_sales: 200000, discount: 10000, service_fee: 10000, tax: 22000, total: 222000, orders: 3, tickets: 4, net: 190000 });
+    expect(report.summary).toEqual({ ticket_sales: 250000, discount: 10000, platform_discount: 10000, service_fee: 15000, tax: 26950, total: 271950, orders: 4, tickets: 5, net: 240000 });
+    expect(report.transactions[3]).toMatchObject({ order_number: "ORD-P", discount: 0, platform_discount: 10000, total: 49950 });
     expect(report.events).toEqual([
-      { id: 3n, title: "Jazz", ticket_sales: 200000, tickets: 2, orders: 1 },
+      { id: 3n, title: "Jazz", ticket_sales: 250000, tickets: 3, orders: 2 },
       { id: 4n, title: "Rock", ticket_sales: 0, tickets: 2, orders: 1 },
     ]);
     expect(report.transactions[0]).toMatchObject({ order_number: "ORD-2", event: "Jazz", tickets: 2, total: 222000, payment_method: null });
@@ -262,6 +266,90 @@ describe("AdminService", () => {
     const service = new AdminService(repository as never);
     await expect(service.updateUserStatus(1n, false, 1n)).rejects.toBeInstanceOf(ConflictError);
     expect(repository.setUserActive).not.toHaveBeenCalled();
+  });
+});
+
+describe("AdminService vouchers and logs", () => {
+  const page = { page: 1, limit: 10 };
+
+  it("lists platform vouchers with usage count", async () => {
+    const repository = { findPlatformVouchers: vi.fn().mockResolvedValue({ data: [{ id: 1n, code: "TIXO", _count: { voucherUsages: 3 } }], total: 11 }) };
+    const result = await new AdminService(repository as never).listPlatformVouchers(page);
+    expect(result).toEqual({ data: [{ id: 1n, code: "TIXO", used: 3 }], total: 11, page: 1, limit: 10, totalPages: 2 });
+  });
+
+  it("creates an uppercase platform voucher without event", async () => {
+    const repository = { createVoucher: vi.fn().mockResolvedValue({ id: 1n }) };
+    await new AdminService(repository as never).createPlatformVoucher({ code: "tixo10", discount_type: "fixed", discount_value: 10000 });
+    expect(repository.createVoucher).toHaveBeenCalledWith({ code: "TIXO10", discount_type: "fixed", discount_value: 10000, event_id: null });
+  });
+
+  it("rejects invalid platform voucher rules", async () => {
+    const service = new AdminService({ createVoucher: vi.fn() } as never);
+    await expect(service.createPlatformVoucher({ code: "BIG", discount_type: "percentage", discount_value: 150 })).rejects.toBeInstanceOf(ValidationError);
+    await expect(service.createPlatformVoucher({ code: "LATE", discount_type: "fixed", discount_value: 1, start_at: new Date("2026-12-02"), end_at: new Date("2026-12-01") })).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("toggles and deletes only existing, unused platform vouchers", async () => {
+    const repository = {
+      findPlatformVoucher: vi.fn()
+        .mockResolvedValueOnce({ _count: { voucherUsages: 0 } })
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ _count: { voucherUsages: 2 } })
+        .mockResolvedValueOnce({ _count: { voucherUsages: 0 } }),
+      updateVoucher: vi.fn().mockResolvedValue({ is_active: false }),
+      deleteVoucher: vi.fn(),
+    };
+    const service = new AdminService(repository as never);
+    await expect(service.setPlatformVoucherActive(1n, false)).resolves.toEqual({ is_active: false });
+    await expect(service.setPlatformVoucherActive(9n, true)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(service.deletePlatformVoucher(1n)).rejects.toBeInstanceOf(ConflictError);
+    await service.deletePlatformVoucher(1n);
+    expect(repository.deleteVoucher).toHaveBeenCalledTimes(1);
+  });
+
+  it("paginates audit and activity logs and validates date range", async () => {
+    const repository = { findAuditLogs: vi.fn().mockResolvedValue({ data: [], total: 0 }), findActivityLogs: vi.fn().mockResolvedValue({ data: [], total: 21 }) };
+    const service = new AdminService(repository as never);
+    await expect(service.listAuditLogs(page)).resolves.toMatchObject({ total: 0, totalPages: 0 });
+    await expect(service.listAuditLogs({ ...page, start_date: new Date("2026-12-02"), end_date: new Date("2026-12-01") })).rejects.toBeInstanceOf(ValidationError);
+    await expect(service.listActivityLogs(page)).resolves.toMatchObject({ total: 21, totalPages: 3 });
+  });
+});
+
+describe("MasterDataService", () => {
+  it("lists with pagination", async () => {
+    const repository = { findMany: vi.fn().mockResolvedValue({ data: [{ id: 1n }], total: 25 }) };
+    const result = await new MasterDataService(repository as never).list("cities", { page: 2, limit: 10, province_id: 3n });
+    expect(result).toEqual({ data: [{ id: 1n }], total: 25, page: 2, limit: 10, totalPages: 3 });
+    expect(repository.findMany).toHaveBeenCalledWith("cities", { page: 2, limit: 10, province_id: 3n });
+  });
+
+  it("adds slug from name only for slugged resources", async () => {
+    const repository = { create: vi.fn(), findById: vi.fn().mockResolvedValue({ id: 1n }), update: vi.fn() };
+    const service = new MasterDataService(repository as never);
+    await service.create("categories", { name: "Rock & Metal" });
+    await service.create("countries", { code: "ID", name: "Indonesia" });
+    await service.update("venues", 1n, { capacity: 100 });
+    expect(repository.create).toHaveBeenNthCalledWith(1, "categories", { name: "Rock & Metal", slug: "rock-metal" });
+    expect(repository.create).toHaveBeenNthCalledWith(2, "countries", { code: "ID", name: "Indonesia" });
+    expect(repository.update).toHaveBeenCalledWith("venues", 1n, { capacity: 100 });
+  });
+
+  it("returns 404 before updating or deleting a missing row", async () => {
+    const repository = { findById: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 2n }), update: vi.fn(), delete: vi.fn() };
+    const service = new MasterDataService(repository as never);
+    await expect(service.update("tags", 1n, { name: "Indie" })).rejects.toThrow("Tag tidak ditemukan");
+    await expect(service.remove("banners", 1n)).rejects.toBeInstanceOf(NotFoundError);
+    await service.remove("banners", 2n);
+    expect(repository.update).not.toHaveBeenCalled();
+    expect(repository.delete).toHaveBeenCalledWith("banners", 2n);
+  });
+
+  it("returns active banners", async () => {
+    const repository = { findActiveBanners: vi.fn().mockResolvedValue([{ id: 1n }]) };
+    const service = new MasterDataService(repository as never);
+    await expect(service.listActiveBanners()).resolves.toEqual([{ id: 1n }]);
   });
 });
 
@@ -509,7 +597,15 @@ describe("Cart rules", () => {
   it("calculates totals with a capped percentage voucher", () => {
     const voucher = { discount_type: "percentage" as const, discount_value: 50, max_discount: 20000, quota: null, is_active: true, start_at: null, end_at: null };
     expect(cartRules.calculateTotals([{ price: 100000, quantity: 1 }], voucher)).toEqual({
-      subtotal: 100000, discount: 20000, service_fee: 5000, tax: 9350, total: 94350,
+      subtotal: 100000, discount: 20000, service_fee: 2500, tax: 9075, total: 91575,
+    });
+  });
+
+  it("rounds discount and tax to whole rupiah so the total matches gross_amount", () => {
+    const voucher = { discount_type: "percentage" as const, discount_value: 15, max_discount: null, quota: null, is_active: true, start_at: null, end_at: null };
+    // 15% x 33.333 = 4.999,95 -> 5.000; PPN 11% x 30.833 = 3.391,63 -> 3.392
+    expect(cartRules.calculateTotals([{ price: 33333, quantity: 1 }], voucher)).toEqual({
+      subtotal: 33333, discount: 5000, service_fee: 2500, tax: 3392, total: 34225,
     });
   });
 

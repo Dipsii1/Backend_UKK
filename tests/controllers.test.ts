@@ -30,6 +30,7 @@ vi.mock("../src/modules/ticket/ticket.service.js", () => ({ TicketService: servi
 vi.mock("../src/modules/notification/notification.service.js", () => ({ NotificationService: services.fake("notification") }));
 vi.mock("../src/modules/analytics/analytics.service.js", () => ({ AnalyticsService: services.fake("analytics") }));
 vi.mock("../src/modules/seat-map/seat-map.service.js", () => ({ SeatMapService: services.fake("seatMap") }));
+vi.mock("../src/modules/master-data/master-data.service.js", () => ({ MasterDataService: services.fake("master") }));
 
 const { app } = await import("../src/index.js");
 
@@ -74,6 +75,19 @@ const cases: Case[] = [
   { role: "admin", method: "get", path: "/api/v1/admin/dashboard", service: "admin.getDashboard", status: 200 },
   { role: "admin", method: "get", path: "/api/v1/admin/dashboard/charts?interval=week&start_date=2026-11-01&end_date=2026-11-30", service: "analytics.getAdminCharts", status: 200, args: [{ interval: "week", start_date: "2026-11-01", end_date: "2026-11-30" }] },
   { role: "admin", method: "get", path: "/api/v1/admin/transaction-logs?status=paid", service: "admin.listTransactionLogs", status: 200 },
+  { role: "admin", method: "get", path: "/api/v1/admin/vouchers?is_active=true", service: "admin.listPlatformVouchers", status: 200, args: [{ page: 1, limit: 10, is_active: true }] },
+  { role: "admin", method: "post", path: "/api/v1/admin/vouchers", body: { code: "tixo10", discount_type: "percentage", discount_value: 10 }, service: "admin.createPlatformVoucher", status: 201, args: [{ code: "tixo10", discount_type: "percentage", discount_value: 10 }] },
+  { role: "admin", method: "patch", path: "/api/v1/admin/vouchers/6", body: { is_active: false }, service: "admin.setPlatformVoucherActive", status: 200, args: [6n, false] },
+  { role: "admin", method: "delete", path: "/api/v1/admin/vouchers/6", service: "admin.deletePlatformVoucher", status: 200, args: [6n] },
+  { role: "admin", method: "get", path: "/api/v1/admin/audit-logs?action=update&user_id=2", service: "admin.listAuditLogs", status: 200, args: [{ page: 1, limit: 10, action: "update", user_id: 2n }] },
+  { role: "admin", method: "get", path: "/api/v1/admin/activity-logs", service: "admin.listActivityLogs", status: 200, args: [{ page: 1, limit: 10 }] },
+  // Master data
+  { role: "admin", method: "get", path: "/api/v1/admin/cities?province_id=3&search=band", service: "master.list", status: 200, args: ["cities", { page: 1, limit: 10, province_id: 3n, search: "band" }] },
+  { role: "admin", method: "post", path: "/api/v1/admin/categories", body: { name: "Jazz" }, service: "master.create", status: 201, args: ["categories", { name: "Jazz" }] },
+  { role: "admin", method: "post", path: "/api/v1/admin/countries", body: { code: "id", name: "Indonesia" }, service: "master.create", status: 201, args: ["countries", { code: "ID", name: "Indonesia" }] },
+  { role: "admin", method: "patch", path: "/api/v1/admin/venues/4", body: { capacity: 5000 }, service: "master.update", status: 200, args: ["venues", 4n, { capacity: 5000 }] },
+  { role: "admin", method: "delete", path: "/api/v1/admin/banners/2", service: "master.remove", status: 200, args: ["banners", 2n] },
+  { role: null, method: "get", path: "/api/v1/banners", service: "master.listActiveBanners", status: 200 },
   // Organizer
   { role: "organizer", method: "get", path: "/api/v1/organizer/categories", service: "organizer.listCategories", status: 200 },
   { role: "organizer", method: "get", path: "/api/v1/organizer/cities", service: "organizer.listCities", status: 200 },
@@ -179,6 +193,16 @@ describe("Controllers via HTTP routes", () => {
     services.fn("analytics.getOrganizerCharts").mockResolvedValue({ charts: {} });
     const ok = await request(app).get("/api/v1/organizer/dashboard/charts").set("Authorization", `Bearer ${tokenFor("organizer")}`);
     expect(ok.headers["cache-control"]).toBe("private, max-age=60");
+  });
+
+  it("validates master data and voucher bodies", async () => {
+    const admin = `Bearer ${tokenFor("admin")}`;
+    expect((await request(app).patch("/api/v1/admin/tags/1").set("Authorization", admin).send({})).status).toBe(400);
+    expect((await request(app).post("/api/v1/admin/banners").set("Authorization", admin).send({ image: "bukan-url" })).status).toBe(400);
+    expect((await request(app).post("/api/v1/admin/vouchers").set("Authorization", admin).send({ code: "x", discount_type: "fixed", discount_value: 1 })).status).toBe(400);
+    expect((await request(app).get("/api/v1/admin/categories").set("Authorization", `Bearer ${tokenFor("organizer")}`)).status).toBe(403);
+    expect(services.fn("master.update")).not.toHaveBeenCalled();
+    expect(services.fn("master.list")).not.toHaveBeenCalled();
   });
 
   it("blocks other roles before reaching the controller", async () => {

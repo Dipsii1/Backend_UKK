@@ -4,7 +4,7 @@ import { AdminService } from "./admin.service.js";
 import { sendSuccess } from "../../utils/api-response.js";
 import { asyncHandler } from "../../utils/async-handler.js";
 import { parseSchema } from "../../utils/validation.js";
-import { eventQuerySchema, organizerQuerySchema, transactionLogQuerySchema, userQuerySchema } from "./admin.validation.js";
+import { activityLogQuerySchema, auditLogQuerySchema, eventQuerySchema, organizerQuerySchema, transactionLogQuerySchema, userQuerySchema, voucherQuerySchema } from "./admin.validation.js";
 
 const adminService = new AdminService(new AdminRepository());
 
@@ -72,5 +72,40 @@ export class AdminController {
     const filters = parseSchema(transactionLogQuerySchema, req.query);
     const logs = await adminService.listTransactionLogs(filters);
     sendSuccess(res, logs, "Log transaksi berhasil diambil");
+  });
+
+  static listVouchers = asyncHandler(async (req: Request, res: Response) => {
+    const filters = parseSchema(voucherQuerySchema, req.query);
+    const vouchers = await adminService.listPlatformVouchers(filters);
+    sendSuccess(res, vouchers, "Daftar voucher platform berhasil diambil");
+  });
+
+  static createVoucher = asyncHandler(async (req: Request, res: Response) => {
+    const voucher = await adminService.createPlatformVoucher(req.body);
+    sendSuccess(res, voucher, "Voucher platform berhasil dibuat", 201);
+  });
+
+  static updateVoucher = asyncHandler(async (req: Request, res: Response) => {
+    const id = BigInt(req.params.id as string);
+    const voucher = await adminService.setPlatformVoucherActive(id, req.body.is_active);
+    sendSuccess(res, voucher, "Voucher platform berhasil diperbarui");
+  });
+
+  static deleteVoucher = asyncHandler(async (req: Request, res: Response) => {
+    const id = BigInt(req.params.id as string);
+    await adminService.deletePlatformVoucher(id);
+    sendSuccess(res, null, "Voucher platform berhasil dihapus");
+  });
+
+  static listAuditLogs = asyncHandler(async (req: Request, res: Response) => {
+    const filters = parseSchema(auditLogQuerySchema, req.query);
+    const logs = await adminService.listAuditLogs(filters);
+    sendSuccess(res, logs, "Audit log berhasil diambil");
+  });
+
+  static listActivityLogs = asyncHandler(async (req: Request, res: Response) => {
+    const filters = parseSchema(activityLogQuerySchema, req.query);
+    const logs = await adminService.listActivityLogs(filters);
+    sendSuccess(res, logs, "Log aktivitas berhasil diambil");
   });
 }

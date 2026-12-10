@@ -4,7 +4,7 @@ import { formatRupiah } from "../../utils/currency.js";
 import type { CartItemInput, CartRules, CheckoutInput } from "./cart.types.js";
 
 const TAX_RATE = 0.11;
-const SERVICE_FEE = 5000;
+const SERVICE_FEE = 2500;
 
 const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const withinWindow = (start: Date | null, end: Date | null, now: Date) =>
@@ -51,9 +51,10 @@ export const cartRules: CartRules = {
         ? (subtotal * voucher.discount_value) / 100
         : voucher.discount_value;
     // max_discount null = tanpa batas; 0 berarti benar-benar 0.
-    const discount = money(Math.min(rawDiscount, voucher?.max_discount ?? Infinity, subtotal));
+    // Diskon dan PPN dibulatkan ke rupiah utuh agar total sama persis dengan gross_amount Midtrans.
+    const discount = Math.round(Math.min(rawDiscount, voucher?.max_discount ?? Infinity, subtotal));
     const taxable = money(subtotal - discount + SERVICE_FEE);
-    const tax = money(taxable * TAX_RATE);
+    const tax = Math.round(taxable * TAX_RATE);
     return { subtotal, discount, service_fee: SERVICE_FEE, tax, total: money(taxable + tax) };
   },
 };

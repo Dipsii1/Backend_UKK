@@ -289,7 +289,7 @@ export class OrganizerService {
     const organizer = await this.organizerFor(userId);
     const orders = await this.organizerRepo.findPaidOrders(organizer.id, range);
     const events = new Map<string, { id: bigint; title: string; ticket_sales: number; tickets: number; orders: number }>();
-    const summary = { ticket_sales: 0, discount: 0, service_fee: 0, tax: 0, total: 0, orders: orders.length, tickets: 0 };
+    const summary = { ticket_sales: 0, discount: 0, platform_discount: 0, service_fee: 0, tax: 0, total: 0, orders: orders.length, tickets: 0 };
     const transactions = orders.map((order) => {
       const items = order.orderItems;
       const payment = order.payments[0];
@@ -297,9 +297,18 @@ export class OrganizerService {
       const tickets = items.reduce((total, item) => total + item.quantity, 0);
       // Biaya, pajak, dan diskon pesanan dibagi proporsional bila pesanan juga memuat tiket organizer lain.
       const share = toNumber(order.subtotal) > 0 ? ticketSales / toNumber(order.subtotal) : 1;
-      const fees = { discount: toNumber(order.discount) * share, service_fee: toNumber(order.service_fee) * share, tax: toNumber(order.tax) * share };
+      // Diskon voucher platform (event_id null) ditanggung platform, bukan organizer.
+      const platformFunded = order.voucherUsages?.[0]?.voucher.event_id === null;
+      const discount = toNumber(order.discount) * share;
+      const fees = {
+        discount: platformFunded ? 0 : discount,
+        platform_discount: platformFunded ? discount : 0,
+        service_fee: toNumber(order.service_fee) * share,
+        tax: toNumber(order.tax) * share,
+      };
       summary.ticket_sales += ticketSales;
       summary.discount += fees.discount;
+      summary.platform_discount += fees.platform_discount;
       summary.service_fee += fees.service_fee;
       summary.tax += fees.tax;
       summary.tickets += tickets;
@@ -311,7 +320,7 @@ export class OrganizerService {
         events.set(String(event.id), row);
       }
       for (const id of new Set(items.map((item) => String(item.ticketType.event.id)))) events.get(id)!.orders += 1;
-      const total = ticketSales - fees.discount + fees.service_fee + fees.tax;
+      const total = ticketSales - fees.discount - fees.platform_discount + fees.service_fee + fees.tax;
       summary.total += total;
       return {
         order_number: order.order_number,
@@ -326,9 +335,9 @@ export class OrganizerService {
     });
     const round = (value: number) => Math.round(value * 100) / 100;
     return {
-      summary: { ...summary, discount: round(summary.discount), service_fee: round(summary.service_fee), tax: round(summary.tax), total: round(summary.total), net: round(summary.ticket_sales - summary.discount) },
+      summary: { ...summary, discount: round(summary.discount), platform_discount: round(summary.platform_discount), service_fee: round(summary.service_fee), tax: round(summary.tax), total: round(summary.total), net: round(summary.ticket_sales - summary.discount) },
       events: [...events.values()].sort((a, b) => b.ticket_sales - a.ticket_sales),
-      transactions: transactions.slice(0, 50).map((row) => ({ ...row, discount: round(row.discount), service_fee: round(row.service_fee), tax: round(row.tax), total: round(row.total) })),
+      transactions: transactions.slice(0, 50).map((row) => ({ ...row, discount: round(row.discount), platform_discount: round(row.platform_discount), service_fee: round(row.service_fee), tax: round(row.tax), total: round(row.total) })),
     };
   }
 

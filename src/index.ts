@@ -24,6 +24,7 @@ import { initSocket } from "./lib/socket.js";
 import { CartRepository } from "./modules/cart/cart.repository.js";
 import { CartService, cartRules } from "./modules/cart/cart.service.js";
 import seatMapRouter from "./modules/seat-map/seat-map.route.js";
+import { bannerRouter } from "./modules/master-data/master-data.route.js";
 import { SeatMapRepository } from "./modules/seat-map/seat-map.repository.js";
 import { SeatMapService } from "./modules/seat-map/seat-map.service.js";
 
@@ -51,6 +52,7 @@ app.use("/api/v1/payments", paymentRouter);
 app.use("/api/v1/me/tickets", ticketRouter);
 app.use("/api/v1/check-in", checkInRouter);
 app.use("/api/v1/notifications", notificationRouter);
+app.use("/api/v1/banners", bannerRouter);
 app.use("/api/v1", seatMapRouter);
 
 setupSwagger(app);

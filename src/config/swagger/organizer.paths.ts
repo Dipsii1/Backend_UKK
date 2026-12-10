@@ -75,7 +75,7 @@ const ticketBody = {
         properties: {
           event_id: { type: "string", example: "1" },
           name: { type: "string", example: "VIP" },
-          price: { type: "number", example: 500000 },
+          price: { type: "integer", example: 500000, description: "Rupiah utuh" },
           quota: { type: "integer", example: 100 },
           max_purchase: { type: "integer", example: 5 },
           wave: { type: "integer", example: 2, description: "Gelombang penjualan (default 1)" },

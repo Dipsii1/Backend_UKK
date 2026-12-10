@@ -203,7 +203,7 @@ describe("AdminService rules", () => {
       setOrganizerStatus: vi.fn().mockResolvedValue({ id: 4n }),
       findOrganizerDocuments: vi.fn().mockResolvedValue({ id: 4n, documents: organizerDocuments }),
       findEventDocuments: vi.fn().mockResolvedValue({ id: 5n, documents: eventDocuments }),
-      getDashboard: vi.fn().mockResolvedValue({ users: 1 }),
+      getDashboard: vi.fn().mockResolvedValue({ totals: { users: 1 }, money: { total: 222000, subtotal: 200000, discount: 20000, platform_discount: 5000, service_fee: 10000, tax: 22000 } }),
       findTransactionLogs: vi.fn().mockResolvedValue({ data: [], total: 0 }),
       ...overrides,
     };
@@ -265,7 +265,11 @@ describe("AdminService rules", () => {
 
   it("returns the dashboard and rejects an inverted transaction log date range", async () => {
     const { service, repository } = make();
-    await expect(service.getDashboard()).resolves.toEqual({ users: 1 });
+    // 222.000 = hak organizer 185.000 + pendapatan platform 5.000 + PPN 22.000 (diskon 20.000, 5.000 dari voucher platform).
+    await expect(service.getDashboard()).resolves.toEqual({
+      totals: { users: 1 },
+      revenue: { gross_volume: 222000, organizer_share: 185000, platform_revenue: 5000, service_fee: 10000, platform_discount: 5000, tax_collected: 22000 },
+    });
     await expect(service.listTransactionLogs({ page: 1, limit: 10, start_date: new Date("2026-12-02"), end_date: new Date("2026-12-01") })).rejects.toBeInstanceOf(ValidationError);
     await expect(service.listTransactionLogs({ page: 1, limit: 10 })).resolves.toMatchObject({ totalPages: 0 });
     expect(repository.findTransactionLogs).toHaveBeenCalledTimes(1);

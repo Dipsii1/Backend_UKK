@@ -3,7 +3,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../../utils/app-e
 import { AdminRepository } from "./admin.repository.js";
 import { emitToAll, emitToUser } from "../../lib/socket.js";
 import { documentStorage, ORGANIZER_DOCUMENT_TYPES } from "../../utils/document-storage.js";
-import type { EventQuery, OrganizerQuery, TransactionLogQuery, UserQuery } from "./admin.types.js";
+import type { ActivityLogQuery, AuditLogQuery, EventQuery, OrganizerQuery, PlatformVoucherInput, TransactionLogQuery, UserQuery, VoucherQuery } from "./admin.types.js";
 
 export class AdminService {
   constructor(private readonly adminRepo: AdminRepository = new AdminRepository()) {}
@@ -99,8 +99,22 @@ export class AdminService {
     return event.documents.map(documentStorage.toOutput);
   }
 
+  // Uang pesanan lunas: total = hak organizer + pendapatan platform + PPN.
   async getDashboard() {
-    return this.adminRepo.getDashboard();
+    const { money, ...dashboard } = await this.adminRepo.getDashboard();
+    const n = (value: unknown) => Number(value ?? 0);
+    const organizerDiscount = n(money.discount) - n(money.platform_discount);
+    return {
+      ...dashboard,
+      revenue: {
+        gross_volume: n(money.total),
+        organizer_share: n(money.subtotal) - organizerDiscount,
+        platform_revenue: n(money.service_fee) - n(money.platform_discount),
+        service_fee: n(money.service_fee),
+        platform_discount: n(money.platform_discount),
+        tax_collected: n(money.tax),
+      },
+    };
   }
 
   async listTransactionLogs(filters: TransactionLogQuery) {
@@ -116,5 +130,56 @@ export class AdminService {
       limit: filters.limit,
       totalPages: Math.ceil(result.total / filters.limit),
     };
+  }
+
+  private paginate<T>(result: { data: T[]; total: number }, filters: { page: number; limit: number }) {
+    return { ...result, page: filters.page, limit: filters.limit, totalPages: Math.ceil(result.total / filters.limit) };
+  }
+
+  async listPlatformVouchers(filters: VoucherQuery) {
+    const result = await this.adminRepo.findPlatformVouchers(filters);
+    const data = result.data.map(({ _count, ...voucher }) => ({ ...voucher, used: _count.voucherUsages }));
+    return this.paginate({ data, total: result.total }, filters);
+  }
+
+  async createPlatformVoucher(input: PlatformVoucherInput) {
+    if (input.discount_type === "percentage" && input.discount_value > 100) {
+      throw new ValidationError("Diskon persen maksimal 100");
+    }
+    if (input.start_at && input.end_at && input.end_at <= input.start_at) {
+      throw new ValidationError("Tanggal berakhir harus setelah tanggal mulai");
+    }
+    return this.adminRepo.createVoucher({ ...input, code: input.code.toUpperCase(), event_id: null });
+  }
+
+  private async platformVoucher(id: bigint) {
+    const voucher = await this.adminRepo.findPlatformVoucher(id);
+    if (!voucher) throw new NotFoundError("Voucher tidak ditemukan");
+    return voucher;
+  }
+
+  async setPlatformVoucherActive(id: bigint, isActive: boolean) {
+    await this.platformVoucher(id);
+    return this.adminRepo.updateVoucher(id, { is_active: isActive });
+  }
+
+  async deletePlatformVoucher(id: bigint) {
+    const voucher = await this.platformVoucher(id);
+    // Voucher terpakai tetap disimpan agar riwayat pesanan utuh; nonaktifkan saja.
+    if (voucher._count.voucherUsages > 0) throw new ConflictError("Voucher sudah dipakai, nonaktifkan saja");
+    await this.adminRepo.deleteVoucher(id);
+  }
+
+  async listAuditLogs(filters: AuditLogQuery) {
+    if (filters.start_date && filters.end_date && filters.end_date < filters.start_date) {
+      throw new ValidationError("Rentang tanggal tidak valid", [
+        { field: "end_date", message: "Harus setelah start_date" },
+      ]);
+    }
+    return this.paginate(await this.adminRepo.findAuditLogs(filters), filters);
+  }
+
+  async listActivityLogs(filters: ActivityLogQuery) {
+    return this.paginate(await this.adminRepo.findActivityLogs(filters), filters);
   }
 }

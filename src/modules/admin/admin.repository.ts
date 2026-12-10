@@ -1,6 +1,6 @@
 import { prisma } from "../../lib/prisma.js";
 import type { OrganizerStatus, Prisma } from "../../generated/prisma/client.js";
-import type { EventQuery, OrganizerQuery, TransactionLogQuery, UserQuery } from "./admin.types.js";
+import type { ActivityLogQuery, AuditLogQuery, EventQuery, OrganizerQuery, TransactionLogQuery, UserQuery, VoucherQuery } from "./admin.types.js";
 
 export class AdminRepository {
   async approveEvent(eventId: bigint, adminId: bigint) {
@@ -276,13 +276,17 @@ export class AdminRepository {
   }
 
   async getDashboard() {
-    const [users, organizers, events, pendingEvents, paidOrders, paidAggregate, recentOrders] = await Promise.all([
+    const [users, organizers, events, pendingEvents, paidOrders, paidAggregate, platformVoucherAggregate, recentOrders] = await Promise.all([
       prisma.users.count(),
       prisma.organizers.count(),
       prisma.events.count(),
       prisma.events.count({ where: { status: "pending_review" } }),
       prisma.orders.count({ where: { status: "paid" } }),
-      prisma.orders.aggregate({ where: { status: "paid" }, _sum: { total: true } }),
+      prisma.orders.aggregate({ where: { status: "paid" }, _sum: { total: true, subtotal: true, discount: true, service_fee: true, tax: true } }),
+      prisma.orders.aggregate({
+        where: { status: "paid", voucherUsages: { some: { voucher: { event_id: null } } } },
+        _sum: { discount: true },
+      }),
       prisma.orders.findMany({
         take: 5,
         orderBy: { created_at: "desc" },
@@ -305,6 +309,14 @@ export class AdminRepository {
         pending_events: pendingEvents,
         paid_orders: paidOrders,
         paid_revenue: paidAggregate._sum.total ?? 0,
+      },
+      money: {
+        total: paidAggregate._sum.total ?? 0,
+        subtotal: paidAggregate._sum.subtotal ?? 0,
+        discount: paidAggregate._sum.discount ?? 0,
+        platform_discount: platformVoucherAggregate._sum.discount ?? 0,
+        service_fee: paidAggregate._sum.service_fee ?? 0,
+        tax: paidAggregate._sum.tax ?? 0,
       },
       recent_orders: recentOrders,
     };
@@ -355,6 +367,88 @@ export class AdminRepository {
         },
       }),
       prisma.orders.count({ where }),
+    ]);
+
+    return { data, total };
+  }
+
+  // Voucher platform = voucher tanpa event_id.
+  async findPlatformVouchers(filters: VoucherQuery) {
+    const where: Prisma.vouchersWhereInput = {
+      event_id: null,
+      ...(filters.search ? { code: { contains: filters.search, mode: "insensitive" } } : {}),
+      ...(filters.is_active !== undefined ? { is_active: filters.is_active } : {}),
+    };
+
+    const [data, total] = await prisma.$transaction([
+      prisma.vouchers.findMany({
+        where,
+        skip: (filters.page - 1) * filters.limit,
+        take: filters.limit,
+        orderBy: { created_at: "desc" },
+        include: { _count: { select: { voucherUsages: true } } },
+      }),
+      prisma.vouchers.count({ where }),
+    ]);
+
+    return { data, total };
+  }
+
+  async findPlatformVoucher(id: bigint) {
+    return prisma.vouchers.findFirst({
+      where: { id, event_id: null },
+      include: { _count: { select: { voucherUsages: true } } },
+    });
+  }
+
+  async createVoucher(data: Prisma.vouchersUncheckedCreateInput) {
+    return prisma.vouchers.create({ data });
+  }
+
+  async updateVoucher(id: bigint, data: Prisma.vouchersUncheckedUpdateInput) {
+    return prisma.vouchers.update({ where: { id }, data });
+  }
+
+  async deleteVoucher(id: bigint) {
+    await prisma.vouchers.delete({ where: { id } });
+  }
+
+  async findAuditLogs(filters: AuditLogQuery) {
+    const where: Prisma.audit_logsWhereInput = {
+      ...(filters.action ? { action: filters.action } : {}),
+      ...(filters.table_name ? { table_name: filters.table_name } : {}),
+      ...(filters.user_id ? { user_id: filters.user_id } : {}),
+      ...(filters.start_date || filters.end_date
+        ? { created_at: { ...(filters.start_date ? { gte: filters.start_date } : {}), ...(filters.end_date ? { lte: filters.end_date } : {}) } }
+        : {}),
+    };
+
+    const [data, total] = await prisma.$transaction([
+      prisma.audit_logs.findMany({
+        where,
+        skip: (filters.page - 1) * filters.limit,
+        take: filters.limit,
+        orderBy: { created_at: "desc" },
+        include: { user: { select: { id: true, email: true } } },
+      }),
+      prisma.audit_logs.count({ where }),
+    ]);
+
+    return { data, total };
+  }
+
+  async findActivityLogs(filters: ActivityLogQuery) {
+    const where: Prisma.activity_logsWhereInput = filters.user_id ? { user_id: filters.user_id } : {};
+
+    const [data, total] = await prisma.$transaction([
+      prisma.activity_logs.findMany({
+        where,
+        skip: (filters.page - 1) * filters.limit,
+        take: filters.limit,
+        orderBy: { created_at: "desc" },
+        include: { user: { select: { id: true, email: true } } },
+      }),
+      prisma.activity_logs.count({ where }),
     ]);
 
     return { data, total };

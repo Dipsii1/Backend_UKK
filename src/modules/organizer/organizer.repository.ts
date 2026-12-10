@@ -244,6 +244,7 @@ export class OrganizerRepository {
           select: { payment_method: true, paid_at: true },
           take: 1,
         },
+        voucherUsages: { select: { voucher: { select: { event_id: true } } } },
       },
     });
   }
