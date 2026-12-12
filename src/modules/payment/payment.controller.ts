@@ -17,6 +17,12 @@ export class PaymentController {
     sendSuccess(res, result.data, "Transaksi pembayaran sudah ada");
   });
 
+  static sync = asyncHandler(async (req: Request, res: Response) => {
+    const orderId = BigInt(req.params.orderId as string);
+    const result = await paymentService.syncTransaction(req.userId!, orderId);
+    sendSuccess(res, result, "Status pembayaran diperbarui");
+  });
+
   static midtransWebhook = asyncHandler(async (req: Request, res: Response) => {
     const result = await paymentService.handleNotification(req.body);
     sendSuccess(res, result, "Notifikasi pembayaran diproses");

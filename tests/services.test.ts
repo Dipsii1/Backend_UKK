@@ -597,15 +597,15 @@ describe("Cart rules", () => {
   it("calculates totals with a capped percentage voucher", () => {
     const voucher = { discount_type: "percentage" as const, discount_value: 50, max_discount: 20000, quota: null, is_active: true, start_at: null, end_at: null };
     expect(cartRules.calculateTotals([{ price: 100000, quantity: 1 }], voucher)).toEqual({
-      subtotal: 100000, discount: 20000, service_fee: 2500, tax: 9075, total: 91575,
+      subtotal: 100000, discount: 20000, service_fee: 2500, tax: 0, total: 82500,
     });
   });
 
-  it("rounds discount and tax to whole rupiah so the total matches gross_amount", () => {
+  it("rounds discount to whole rupiah without tax so the total matches gross_amount", () => {
     const voucher = { discount_type: "percentage" as const, discount_value: 15, max_discount: null, quota: null, is_active: true, start_at: null, end_at: null };
-    // 15% x 33.333 = 4.999,95 -> 5.000; PPN 11% x 30.833 = 3.391,63 -> 3.392
+    // 15% x 33.333 = 4.999,95 -> 5.000; total = 33.333 - 5.000 + 2.500
     expect(cartRules.calculateTotals([{ price: 33333, quantity: 1 }], voucher)).toEqual({
-      subtotal: 33333, discount: 5000, service_fee: 2500, tax: 3392, total: 34225,
+      subtotal: 33333, discount: 5000, service_fee: 2500, tax: 0, total: 30833,
     });
   });
 
@@ -657,6 +657,7 @@ describe("PaymentService", () => {
   const gateway = (overrides = {}) => ({
     createSnapTransaction: vi.fn().mockResolvedValue({ token: "snap-1", redirect_url: "https://snap/1" }),
     isValidSignature: vi.fn().mockReturnValue(true),
+    getStatus: vi.fn().mockResolvedValue(notification),
     ...overrides,
   });
 
@@ -729,11 +730,51 @@ describe("PaymentService", () => {
     const repository = {
       findByOrderNumber: vi.fn().mockResolvedValue(pendingPayment),
       applyNotification: vi.fn().mockResolvedValue("applied"),
+      findSeatIdsByOrder: vi.fn().mockResolvedValue([]),
     };
     const service = new PaymentService(repository as never, gateway());
 
     await expect(service.handleNotification(notification)).resolves.toEqual({ result: "applied" });
     expect(repository.applyNotification).toHaveBeenCalledWith(pendingPayment, notification, { payment: "settlement", order: "paid" });
+  });
+
+  it("syncs a pending Snap order from the Midtrans Status API through the verified notification path", async () => {
+    const pendingOrder = { order_number: "ORD-9", status: "pending", payments: [{ status: "pending", snap_token: "snap-1" }] };
+    const repository = {
+      findOwnedOrder: vi.fn()
+        .mockResolvedValueOnce(pendingOrder)
+        .mockResolvedValueOnce({ ...pendingOrder, status: "paid", payments: [{ status: "settlement", snap_token: "snap-1" }] }),
+      findByOrderNumber: vi.fn().mockResolvedValue(pendingPayment),
+      applyNotification: vi.fn().mockResolvedValue("applied"),
+      findSeatIdsByOrder: vi.fn().mockResolvedValue([]),
+    };
+    const snap = gateway();
+    const service = new PaymentService(repository as never, snap);
+
+    await expect(service.syncTransaction(1n, 9n)).resolves.toEqual({ order_number: "ORD-9", order_status: "paid", payment_status: "settlement" });
+    expect(repository.findOwnedOrder).toHaveBeenCalledWith(9n, 1n);
+    expect(snap.getStatus).toHaveBeenCalledWith("ORD-9");
+    expect(snap.isValidSignature).toHaveBeenCalled();
+    expect(repository.applyNotification).toHaveBeenCalledWith(pendingPayment, notification, { payment: "settlement", order: "paid" });
+  });
+
+  it("does not call Midtrans for orders that are not pending, and leaves orders Midtrans does not know yet", async () => {
+    const snap = gateway({ getStatus: vi.fn().mockResolvedValue(null) });
+    const paid = { order_number: "ORD-9", status: "paid", payments: [{ status: "settlement", snap_token: "snap-1" }] };
+    const service = new PaymentService({ findOwnedOrder: vi.fn().mockResolvedValue(paid) } as never, snap);
+    await expect(service.syncTransaction(1n, 9n)).resolves.toMatchObject({ order_status: "paid" });
+    expect(snap.getStatus).not.toHaveBeenCalled();
+
+    const repository = { findOrdersToSync: vi.fn().mockResolvedValue(["ORD-9"]), findByOrderNumber: vi.fn() };
+    await new PaymentService(repository as never, snap).syncPendingPayments();
+    expect(snap.getStatus).toHaveBeenCalledWith("ORD-9");
+    expect(repository.findByOrderNumber).not.toHaveBeenCalled();
+
+    // Status masih pending di Midtrans: tidak diproses, jadi tidak ada lock maupun payment_logs.
+    const stillPending = gateway({ getStatus: vi.fn().mockResolvedValue({ ...notification, transaction_status: "pending", status_code: "201" }) });
+    await new PaymentService(repository as never, stillPending).syncPendingPayments();
+    expect(repository.findByOrderNumber).not.toHaveBeenCalled();
+    await expect(new PaymentService({ findOwnedOrder: vi.fn().mockResolvedValue(null) } as never, snap).syncTransaction(1n, 9n)).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it("verifies signature_key as SHA512(order_id + status_code + gross_amount + ServerKey)", () => {

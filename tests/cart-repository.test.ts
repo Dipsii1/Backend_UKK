@@ -34,6 +34,15 @@ describe("CartRepository.upsertItem quota guard", () => {
     expect(prismaMock.ticket_locks.upsert).not.toHaveBeenCalled();
   });
 
+  it("rejects seated ticket types so they can only be reserved through the seat map", async () => {
+    arrange(0, 0);
+    prismaMock.seats.count.mockResolvedValue(3 as never);
+
+    await expect(new CartRepository(cartRules).upsertItem(1n, 5n, 1)).resolves.toEqual({ reason: "seated" });
+    expect(prismaMock.cart_items.upsert).not.toHaveBeenCalled();
+    prismaMock.seats.count.mockResolvedValue(0 as never);
+  });
+
   it("reserves the last seat exactly at the quota", async () => {
     arrange(8, 1);
 
@@ -51,6 +60,7 @@ describe("CartRepository.checkout", () => {
       id: 1n,
       items: [{ ticket_type_id: 5n, quantity: 2, ticketType: ticket(sold) }],
       locks: [{ ticket_type_id: 5n, quantity: 2, expires_at: future }],
+      seatReservations: [],
     } as never);
     prismaMock.ticket_types.findUnique.mockResolvedValue(ticket(sold) as never);
     prismaMock.orders.create.mockResolvedValue({ id: 9n, status: "pending" } as never);
@@ -81,6 +91,7 @@ describe("CartRepository.checkout", () => {
       id: 1n,
       items: [{ ticket_type_id: 5n, quantity: 2, ticketType: ticket(3) }],
       locks: [],
+      seatReservations: [],
     } as never);
 
     await expect(new CartRepository(cartRules).checkout(1n)).resolves.toEqual({ reason: "lock_expired" });

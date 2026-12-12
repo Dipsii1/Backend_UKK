@@ -280,6 +280,7 @@ describe("CartService rejection reasons", () => {
   it.each([
     ["not_found", NotFoundError],
     ["unavailable", ConflictError],
+    ["seated", ConflictError],
     ["max_purchase", ConflictError],
   ])("maps add-to-cart reason %s to an HTTP error", async (reason, error) => {
     const service = new CartService({ upsertItem: vi.fn().mockResolvedValue({ reason, maxPurchase: 5 }) } as never);

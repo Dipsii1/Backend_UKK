@@ -2,11 +2,12 @@ import type { Request, Response } from "express";
 import { asyncHandler } from "../../utils/async-handler.js";
 import { sendSuccess } from "../../utils/api-response.js";
 import { parseSchema } from "../../utils/validation.js";
+import { cartRules } from "../cart/cart.service.js";
 import { SeatMapRepository } from "./seat-map.repository.js";
 import { SeatMapService } from "./seat-map.service.js";
 import { viewportSchema } from "./seat-map.validation.js";
 
-const seatMapService = new SeatMapService(new SeatMapRepository());
+const seatMapService = new SeatMapService(new SeatMapRepository(cartRules));
 
 export class SeatMapController {
   static getPublic = asyncHandler(async (req: Request, res: Response) => {

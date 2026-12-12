@@ -5,6 +5,9 @@ import type { CartRules, VoucherSnapshot } from "./cart.types.js";
 import { toNumber } from "../../utils/currency.js";
 
 const MAX_SERIALIZATION_RETRIES = 3;
+// Order yang sudah punya transaksi Snap diberi waktu tambahan agar job sinkron Midtrans sempat mencatat pembayaran
+// yang dilakukan menjelang kadaluarsa sebelum stoknya dilepas.
+const SNAP_GRACE_MS = 5 * 60_000;
 
 // Transaksi Serializable bisa gagal (P2034) saat bentrok; ulangi beberapa kali sebelum menyerah.
 export async function runSerializable<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
@@ -22,6 +25,18 @@ export async function lockTicketType(tx: Prisma.TransactionClient, ticketTypeId:
   await tx.$queryRaw(
     Prisma.sql`SELECT "id" FROM "ticket_types" WHERE "id" = ${ticketTypeId} FOR UPDATE`,
   );
+}
+
+// Unit tiket milik user di order pending + paid; dipakai untuk batas max_purchase.
+export async function purchasedQuantity(tx: Prisma.TransactionClient, userId: bigint, ticketTypeId: bigint): Promise<number> {
+  const result = await tx.order_items.aggregate({
+    where: {
+      ticket_type_id: ticketTypeId,
+      order: { user_id: userId, status: { in: ["pending", "paid"] } },
+    },
+    _sum: { quantity: true },
+  });
+  return result._sum.quantity ?? 0;
 }
 
 type ReleasableOrder = { id: bigint; user_id: bigint; orderItems: { ticket_type_id: bigint; quantity: number }[] };
@@ -48,7 +63,7 @@ export async function releasePendingOrder(
 
   // Voucher dari order yang batal/kadaluarsa dikembalikan agar bisa dipakai lagi.
   await tx.voucher_usages.deleteMany({ where: { order_id: order.id } });
-  const reservedSeats = (await tx.seat_reservations.findMany({ where: { order_id: order.id }, select: { seat_id: true } })) ?? [];
+  const reservedSeats = await tx.seat_reservations.findMany({ where: { order_id: order.id }, select: { seat_id: true } });
   if (reservedSeats.length) {
     await tx.seats.updateMany({ where: { id: { in: reservedSeats.map((seat) => seat.seat_id) }, status: "held" }, data: { status: "available" } });
     await tx.seat_reservations.deleteMany({ where: { order_id: order.id } });
@@ -78,20 +93,15 @@ export class CartRepository {
     });
   }
 
-  private async purchasedQuantity(tx: Prisma.TransactionClient, userId: bigint, ticketTypeId: bigint): Promise<number> {
-    const result = await tx.order_items.aggregate({
-      where: {
-        ticket_type_id: ticketTypeId,
-        order: { user_id: userId, status: { in: ["pending", "paid"] } },
-      },
-      _sum: { quantity: true },
-    });
-    return result._sum.quantity ?? 0;
-  }
-
   private async expirePendingOrders(tx: Prisma.TransactionClient, now: Date): Promise<void> {
     const expiredOrders = await tx.orders.findMany({
-      where: { status: "pending", expired_at: { lte: now } },
+      where: {
+        status: "pending",
+        OR: [
+          { expired_at: { lte: new Date(now.getTime() - SNAP_GRACE_MS) } },
+          { expired_at: { lte: now }, payments: { none: { snap_token: { not: null } } } },
+        ],
+      },
       include: { orderItems: { select: { ticket_type_id: true, quantity: true } } },
     });
     const ticketTypeIds = [
@@ -114,11 +124,6 @@ export class CartRepository {
 
   async getCart(userId: bigint) {
     const now = new Date();
-
-    await prisma.ticket_locks.deleteMany({
-      where: { expires_at: { lte: now } },
-    });
-
     return prisma.carts.findUnique({
       where: { user_id: userId },
       include: {
@@ -161,6 +166,8 @@ export class CartRepository {
 
       if (!ticket) return { reason: "not_found" as const };
       if (!this.rules.isSellable(ticket, now)) return { reason: "unavailable" as const };
+      // Tiket berkursi hanya lewat POST /seat-maps/:id/reservations agar kuota selalu terikat kursi.
+      if ((await tx.seats.count({ where: { ticket_type_id: ticketTypeId } })) > 0) return { reason: "seated" as const };
 
       const previousWaves = await tx.ticket_types.findMany({
         where: {
@@ -171,7 +178,7 @@ export class CartRepository {
       });
       if (!this.rules.isWaveOpen(previousWaves, now)) return { reason: "wave_locked" as const };
 
-      const purchased = await this.purchasedQuantity(tx, userId, ticketTypeId);
+      const purchased = await purchasedQuantity(tx, userId, ticketTypeId);
       if (purchased + quantity > ticket.max_purchase) {
         return { reason: "max_purchase" as const, maxPurchase: ticket.max_purchase };
       }
@@ -267,7 +274,7 @@ export class CartRepository {
 
       if (!cart || cart.items.length === 0) return { reason: "empty" as const };
 
-      if ((cart.seatReservations ?? []).some((reservation) => reservation.expires_at === null || reservation.expires_at <= now || reservation.seat.status !== "held")) {
+      if (cart.seatReservations.some((reservation) => reservation.expires_at === null || reservation.expires_at <= now || reservation.seat.status !== "held")) {
         return { reason: "lock_expired" as const };
       }
 
@@ -294,7 +301,7 @@ export class CartRepository {
           return { reason: "unavailable" as const };
         }
 
-        const purchased = await this.purchasedQuantity(tx, userId, item.ticket_type_id);
+        const purchased = await purchasedQuantity(tx, userId, item.ticket_type_id);
         if (purchased + item.quantity > ticket.max_purchase) {
           return { reason: "max_purchase" as const, maxPurchase: ticket.max_purchase };
         }

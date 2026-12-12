@@ -16,7 +16,7 @@ import organizerRouter from "./modules/organizer/organizer.route.js";
 import adminRouter from "./modules/admin/admin.route.js";
 import cartRouter from "./modules/cart/cart.route.js";
 import healthRouter from "./modules/health/health.route.js";
-import paymentRouter from "./modules/payment/payment.route.js";
+import paymentRouter, { paymentWebhookRouter } from "./modules/payment/payment.route.js";
 import ticketRouter from "./modules/ticket/ticket.route.js";
 import checkInRouter from "./modules/check-in/check-in.route.js";
 import notificationRouter from "./modules/notification/notification.route.js";
@@ -27,6 +27,8 @@ import seatMapRouter from "./modules/seat-map/seat-map.route.js";
 import { bannerRouter } from "./modules/master-data/master-data.route.js";
 import { SeatMapRepository } from "./modules/seat-map/seat-map.repository.js";
 import { SeatMapService } from "./modules/seat-map/seat-map.service.js";
+import { PaymentRepository } from "./modules/payment/payment.repository.js";
+import { PaymentService, paymentRules } from "./modules/payment/payment.service.js";
 
 const app = express();
 
@@ -39,7 +41,11 @@ app.use(requestLogger);
 app.use(express.json({ limit: "100kb" }));
 app.use(express.urlencoded({ extended: true, limit: "100kb" }));
 app.use(cookieParser());
-app.use("/api", rateLimit(15 * 60 * 1000, 300));
+// Scanner gate (satu WiFi venue) dan webhook Midtrans datang dari sedikit IP bersama, jadi tidak ikut batas per IP.
+app.use("/api/v1/check-in", checkInRouter);
+app.use("/api/v1/payments", paymentWebhookRouter);
+// Longgar karena banyak pembeli seluler berbagi satu IP (CGNAT); route sensitif (login, register, reset) punya batas ketat sendiri.
+app.use("/api", rateLimit(15 * 60 * 1000, 1500));
 
 app.use("/api/v1/health", healthRouter);
 app.use("/api/v1/auth", authRouter);
@@ -50,7 +56,6 @@ app.use("/api/v1/admin", adminRouter);
 app.use("/api/v1/cart", cartRouter);
 app.use("/api/v1/payments", paymentRouter);
 app.use("/api/v1/me/tickets", ticketRouter);
-app.use("/api/v1/check-in", checkInRouter);
 app.use("/api/v1/notifications", notificationRouter);
 app.use("/api/v1/banners", bannerRouter);
 app.use("/api/v1", seatMapRouter);
@@ -72,10 +77,22 @@ if (isEntryPoint) {
 
     // shortcut: interval per proses, cukup untuk satu instance; pindah ke satu worker/cron bila server di-scale horizontal.
     const cartService = new CartService(new CartRepository(cartRules));
-    const seatMapService = new SeatMapService(new SeatMapRepository());
+    const seatMapService = new SeatMapService(new SeatMapRepository(cartRules));
+    const paymentService = new PaymentService(new PaymentRepository(paymentRules));
+    // Sinkron Midtrans bisa lama saat Midtrans lambat; putaran baru dilewati selama putaran sebelumnya belum selesai.
+    // Pelepasan order tidak menunggu sinkron: order bertransaksi Snap baru dilepas 5 menit setelah kadaluarsa.
+    let syncing = false;
     setInterval(() => {
       cartService.expireStaleOrders().catch((error) => console.error("Gagal melepas order kadaluarsa:", error));
       seatMapService.expireStaleReservations().catch((error) => console.error("Gagal melepas hold kursi:", error));
+      if (syncing) return;
+      syncing = true;
+      paymentService
+        .syncPendingPayments()
+        .catch((error) => console.error("Gagal sinkron pembayaran:", error))
+        .finally(() => {
+          syncing = false;
+        });
     }, 60_000);
   });
 }

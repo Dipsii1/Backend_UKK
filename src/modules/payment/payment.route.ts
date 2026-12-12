@@ -7,11 +7,14 @@ import { midtransNotificationSchema } from "./payment.validation.js";
 
 const router = Router();
 
-// Public webhook - dipanggil server Midtrans, keaslian dijamin oleh verifikasi signature_key
-router.post("/midtrans/webhook", validate(midtransNotificationSchema), PaymentController.midtransWebhook);
+// Public webhook - dipanggil server Midtrans, keaslian dijamin oleh verifikasi signature_key.
+// Router terpisah agar bisa dipasang sebelum rate limit per IP (lihat src/index.ts).
+export const paymentWebhookRouter = Router();
+paymentWebhookRouter.post("/midtrans/webhook", validate(midtransNotificationSchema), PaymentController.midtransWebhook);
 
 // Buyer only
 router.use(authenticate, authorize("buyer"));
 router.post("/:orderId", requireNumericParam("orderId"), PaymentController.create);
+router.post("/:orderId/sync", requireNumericParam("orderId"), PaymentController.sync);
 
 export default router;

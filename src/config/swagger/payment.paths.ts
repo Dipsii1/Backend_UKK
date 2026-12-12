@@ -39,6 +39,24 @@ export const paymentPaths = {
       },
     },
   },
+  "/payments/{orderId}/sync": {
+    post: {
+      tags: ["Payments"],
+      security: auth,
+      summary: "Sinkronkan status pembayaran order milik buyer dari Midtrans",
+      description:
+        "Tanpa body. Panggil setelah popup Snap ditutup (onSuccess/onPending/onClose). Bila order masih pending dan punya transaksi Snap, server menanyakan Status API Midtrans lalu memprosesnya seperti HTTP notification (signature dan gross_amount diverifikasi). Server juga menjalankan sinkronisasi ini tiap menit untuk order pending.",
+      parameters: [{ name: "orderId", in: "path", required: true, schema: { type: "string", example: "1" } }],
+      responses: {
+        "200": ok("Status terbaru: order_number, order_status, payment_status"),
+        "401": ok("Belum login"),
+        "403": ok("Khusus role buyer"),
+        "404": ok("Order tidak ditemukan / bukan milik pengguna"),
+        "502": ok("Midtrans gagal dihubungi"),
+        "503": ok("MIDTRANS_SERVER_KEY belum dikonfigurasi"),
+      },
+    },
+  },
   "/payments/midtrans/webhook": {
     post: {
       tags: ["Payments"],

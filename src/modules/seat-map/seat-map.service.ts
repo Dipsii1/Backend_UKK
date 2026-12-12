@@ -1,5 +1,6 @@
 import { emitToAll } from "../../lib/socket.js";
 import { ConflictError, ForbiddenError, NotFoundError } from "../../utils/app-error.js";
+import { cartRules } from "../cart/cart.service.js";
 import { SeatMapRepository } from "./seat-map.repository.js";
 import type {
   SeatMapInput,
@@ -8,7 +9,7 @@ import type {
 } from "./seat-map.types.js";
 
 export class SeatMapService {
-  constructor(private readonly seatMapRepo: SeatMapRepository = new SeatMapRepository()) {}
+  constructor(private readonly seatMapRepo: SeatMapRepository = new SeatMapRepository(cartRules)) {}
 
   async getOrganizerMap(userId: bigint, eventId: bigint) {
     const map = await this.seatMapRepo.findOrganizerMap(eventId, userId);
@@ -41,6 +42,9 @@ export class SeatMapService {
     if (result.reason === "unavailable") {
       throw new ConflictError("Satu atau lebih kursi sudah tidak tersedia");
     }
+    if (result.reason === "wave_locked") throw new ConflictError("Gelombang ini belum dibuka, gelombang sebelumnya belum habis");
+    if (result.reason === "sold_out") throw new ConflictError("Kuota tiket tidak mencukupi");
+    if (result.reason === "max_purchase") throw new ConflictError(`Maksimal pembelian tiket ini adalah ${result.maxPurchase}`);
     // Emit only status deltas, never the full map or buyer identity.
     emitToAll("seat:status-changed", {
       seat_map_id: mapId,

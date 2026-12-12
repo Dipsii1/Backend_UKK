@@ -51,6 +51,28 @@ export class PaymentRepository {
     });
   }
 
+  async findOwnedOrder(orderId: bigint, userId: bigint) {
+    return prisma.orders.findFirst({
+      where: { id: orderId, user_id: userId },
+      select: {
+        order_number: true,
+        status: true,
+        payments: { orderBy: { created_at: "desc" }, take: 1, select: { status: true, snap_token: true } },
+      },
+    });
+  }
+
+  // shortcut: maksimal 50 order per menit dicek ke Midtrans; naikkan atau paralelkan bila order pending lebih banyak.
+  async findOrdersToSync() {
+    const orders = await prisma.orders.findMany({
+      where: { status: "pending", payments: { some: { status: "pending", snap_token: { not: null } } } },
+      orderBy: { expired_at: "asc" },
+      take: 50,
+      select: { order_number: true },
+    });
+    return orders.map((order) => order.order_number);
+  }
+
   async logNotification(paymentId: bigint, payload: MidtransNotification) {
     await prisma.payment_logs.create({ data: { payment_id: paymentId, payload: asJson(payload) } });
   }
@@ -70,7 +92,7 @@ export class PaymentRepository {
         where: { order_id: payment.order_id },
         select: { id: true, ticket_type_id: true, quantity: true },
       });
-      const reservedSeats = (await tx.seat_reservations.findMany({ where: { order_id: payment.order_id }, select: { seat_id: true, seat: { select: { ticket_type_id: true } } }, orderBy: { seat_id: "asc" } })) ?? [];
+      const reservedSeats = await tx.seat_reservations.findMany({ where: { order_id: payment.order_id }, select: { seat_id: true, seat: { select: { ticket_type_id: true } } }, orderBy: { seat_id: "asc" } });
       // Urutan lock sama dengan cart (ticket_types lalu orders) agar tidak deadlock.
       const ticketTypeIds = [...new Set(items.map((item) => item.ticket_type_id))].sort((a, b) => Number(a - b));
       for (const ticketTypeId of ticketTypeIds) await lockTicketType(tx, ticketTypeId);

@@ -232,9 +232,10 @@ Semua endpoint cart memerlukan JWT dengan role `buyer`. Item keranjang menahan k
 | Method | Endpoint | Keterangan |
 |--------|----------|------------|
 | `POST` | `/api/v1/payments/:orderId` | (buyer, pemilik order) Buat transaksi Midtrans Snap dari order `pending`. Tanpa body: `gross_amount` dihitung server dari total order. Mengembalikan `snap_token` dan `redirect_url`; bila transaksi pending sudah ada, token yang sama dikembalikan (`200`) |
+| `POST` | `/api/v1/payments/:orderId/sync` | (buyer, pemilik order) Tanyakan status order `pending` ke Status API Midtrans lalu proses seperti notifikasi (signature + `gross_amount` diverifikasi). Panggil setelah popup Snap ditutup. Mengembalikan `order_status` dan `payment_status` |
 | `POST` | `/api/v1/payments/midtrans/webhook` | (publik, dipanggil Midtrans) HTTP notification. Diverifikasi dengan `signature_key` = SHA512(`order_id`+`status_code`+`gross_amount`+ServerKey) dan `gross_amount` harus sama dengan transaksi tersimpan |
 
-Atur **Payment Notification URL** di Dashboard Midtrans Sandbox ke `https://<host>/api/v1/payments/midtrans/webhook`.
+Atur **Payment Notification URL** di Dashboard Midtrans Sandbox ke `https://<host>/api/v1/payments/midtrans/webhook`. Saat server lokal (Midtrans tidak bisa memanggil localhost), status tetap tersinkron lewat `POST /payments/:orderId/sync` dan job tiap menit.
 
 Pemetaan status: `settlement` / `capture` (fraud `accept`) → payment `settlement`, order `paid`, e-ticket terbit; `pending` → tetap pending; `deny`/`failure` → payment `failed`, order `cancelled`; `cancel` → payment `cancelled`, order `cancelled`; `expire` → `expired`; `refund` → `refunded` (tiket `issued` dibatalkan). Order batal/kadaluarsa melepas stok dan voucher. Settlement yang datang setelah order kadaluarsa tidak menerbitkan tiket dan dicatat di audit log (`needs_refund`).
 
@@ -386,6 +387,25 @@ Testing memakai Vitest, Supertest, dan `vitest-mock-extended`. Unit test memock 
 `npm run test:coverage` mengukur `src/modules/**/*.{controller,service}.ts` dengan threshold minimal 80% untuk lines, functions, statements, dan branches. Controller diuji lewat route asli (`tests/controllers.test.ts`) dengan service di-mock; aturan bisnis service di `tests/service-rules.test.ts`.
 
 ## 📝 Changelog
+
+### 2026-12-12 — Perbaikan hasil audit: hold kursi & job sinkron
+- `POST /seat-maps/:id/reservations` kini memakai aturan kuota dan gelombang yang sama dengan `PUT /cart/items`: ditolak `409` bila `sold` + hold aktif semua keranjang + kursi baru melebihi `quota`, atau gelombang sebelumnya masih dijual. Lock `ticket_types` diambil sebelum lock kursi agar urutan lock sama dengan cart dan pembayaran.
+- Job sinkron Midtrans tidak memproses status yang masih `pending` (tidak ada lock `ticket_types` maupun baris `payment_logs` tiap menit).
+- Putaran job sinkron tidak lagi bertumpuk saat Midtrans lambat; pelepasan order/hold kursi berjalan tanpa menunggu sinkron.
+
+### 2026-12-12 — Sinkronisasi status pembayaran Midtrans
+- Endpoint baru `POST /api/v1/payments/:orderId/sync` (buyer): bila order masih `pending` dan punya transaksi Snap, server memanggil Status API Midtrans lalu memprosesnya lewat jalur notifikasi yang sama (signature dan `gross_amount` tetap diverifikasi).
+- Job tiap menit kini menyinkronkan hingga 50 order `pending` bertransaksi Snap (paling dekat kadaluarsa dulu) sebelum melepas order kadaluarsa.
+- Order yang punya transaksi Snap baru dilepas 5 menit setelah `expired_at`, agar pembayaran menjelang kadaluarsa sempat tercatat. Penyebab: HTTP notification tidak sampai ke server lokal, sehingga order yang sudah dibayar tetap `pending` dan kursi tetap `held`.
+
+### 2026-12-12 — Perbaikan hasil audit (kursi, rate limit, voucher)
+- Hold kursi kadaluarsa kini ikut mengurangi jumlah di keranjang dan `ticket_locks`, sehingga pembeli tidak lagi membayar tiket kursi lebih banyak dari kursi yang dipilih.
+- `POST /seat-maps/:id/reservations` menolak event yang tidak sedang dijual (`409`) dan hold yang melebihi `max_purchase` (order pending/paid + kursi yang masih ditahan).
+- Rate limit global naik ke 1500 request/15 menit per IP; `/api/v1/check-in` dan webhook Midtrans tidak ikut limit per IP.
+- Kode voucher di checkout tidak lagi peka huruf besar/kecil.
+- Viewport denah publik kini memfilter batas kiri/atas juga.
+- Bersih-bersih: hapus cek mock di `PaymentService`, `?? []` pada hasil `findMany`, dan hapus kunci kadaluarsa di `GET /cart`.
+- Test baru `tests/seat-map-repository.test.ts`.
 
 ### 2026-12-11 — Seeder event musisi Indonesia & lari
 - Event seed diganti menjadi 12 event: konser Hindia, Reality Club, Nadin Amizah, Tulus, Sheila on 7, Bernadya, Barasuara (published), Dewa 19 (pending review), Kunto Aji (draft), serta Jakarta Night Run, Merdeka Fun Run, dan Surabaya Fun Run (sedang berlangsung, penjualan dibuka sampai event selesai).

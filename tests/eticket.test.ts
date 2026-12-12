@@ -33,6 +33,7 @@ describe("E-ticket issuance on payment notification", () => {
     ] as never);
     prismaMock.payments.findUniqueOrThrow.mockResolvedValue({ id: 3n, status: paymentStatus, provider_transaction_id: null, payment_method: null } as never);
     prismaMock.orders.findUniqueOrThrow.mockResolvedValue({ id: 9n, user_id: 1n, status: orderStatus } as never);
+    prismaMock.seat_reservations.findMany.mockResolvedValue([] as never);
   };
 
   it("issues exactly one unique e-ticket per paid seat, linked to order and ticket type", async () => {

@@ -117,6 +117,7 @@ const cases: Case[] = [
   { role: "buyer", method: "post", path: "/api/v1/cart/checkout", body: {}, service: "cart.checkout", returns: order, status: 201 },
   { role: "buyer", method: "post", path: "/api/v1/payments/9", service: "payment.createTransaction", returns: { created: true, data: {} }, status: 201, args: [ids.buyer, 9n] },
   { role: "buyer", method: "post", path: "/api/v1/payments/9", service: "payment.createTransaction", returns: { created: false, data: {} }, status: 200 },
+  { role: "buyer", method: "post", path: "/api/v1/payments/9/sync", service: "payment.syncTransaction", returns: { order_status: "paid" }, status: 200, args: [ids.buyer, 9n] },
   { role: null, method: "post", path: "/api/v1/payments/midtrans/webhook", body: notification, service: "payment.handleNotification", returns: { result: "applied" }, status: 200 },
   { role: "buyer", method: "get", path: "/api/v1/me/tickets", service: "ticket.getMyTickets", status: 200, args: [ids.buyer, 1, 10] },
   { role: "buyer", method: "get", path: "/api/v1/me/tickets/21", service: "ticket.getMyTicket", status: 200, args: [ids.buyer, 21n] },

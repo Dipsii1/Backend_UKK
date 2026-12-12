@@ -1,7 +1,8 @@
 import { PaymentRepository } from "./payment.repository.js";
 import { midtrans } from "../../utils/midtrans.js";
 import { emitToAll, emitToUser } from "../../lib/socket.js";
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../utils/app-error.js";
+import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../utils/app-error.js";
+import { midtransNotificationSchema } from "./payment.validation.js";
 import type { MidtransNotification, PaymentRules, PaymentStatusValue, PaymentTarget } from "./payment.types.js";
 
 // Snap minimal 20 detik; beri ruang 1 menit agar pembeli sempat membayar sebelum order kadaluarsa.
@@ -72,10 +73,16 @@ const serialize = (payment: Reserved["payment"], order: Reserved["order"]) => ({
   expired_at: order.expired_at,
 });
 
+const serializeStatus = (order: { order_number: string; status: string; payments: { status: string }[] }) => ({
+  order_number: order.order_number,
+  order_status: order.status,
+  payment_status: order.payments[0]?.status ?? null,
+});
+
 export class PaymentService {
   constructor(
     private readonly paymentRepo: PaymentRepository = new PaymentRepository(paymentRules),
-    private readonly gateway: Pick<typeof midtrans, "createSnapTransaction" | "isValidSignature"> = midtrans,
+    private readonly gateway: Pick<typeof midtrans, "createSnapTransaction" | "isValidSignature" | "getStatus"> = midtrans,
   ) {}
 
   async createTransaction(userId: bigint, orderId: bigint) {
@@ -130,13 +137,41 @@ export class PaymentService {
         order_status: target.order,
         payment_status: target.payment,
       });
-      if (["paid", "expired", "cancelled"].includes(target.order) && typeof (this.paymentRepo as Partial<PaymentRepository>).findSeatIdsByOrder === "function") {
-        const seats = (await this.paymentRepo.findSeatIdsByOrder(payment.order_id)) ?? [];
+      if (["paid", "expired", "cancelled"].includes(target.order)) {
+        const seats = await this.paymentRepo.findSeatIdsByOrder(payment.order_id);
         const byMap = new Map<bigint, typeof seats>();
         for (const seat of seats) byMap.set(seat.seat.seat_map_id, [...(byMap.get(seat.seat.seat_map_id) ?? []), seat]);
         for (const [seatMapId, items] of byMap) emitToAll("seat:status-changed", { seat_map_id: seatMapId, seats: items.map((seat) => ({ id: seat.seat_id, status: seat.seat.status })) });
       }
     }
     return { result };
+  }
+
+  // Status dari Midtrans diproses lewat jalur notifikasi yang sama, jadi signature dan gross_amount tetap diverifikasi.
+  private async syncFromGateway(orderNumber: string) {
+    const status = await this.gateway.getStatus(orderNumber);
+    if (!status) return;
+    const parsed = midtransNotificationSchema.safeParse(status);
+    if (!parsed.success) throw new AppError(502, "PAYMENT_GATEWAY_ERROR", "Status pembayaran dari Midtrans tidak valid");
+    // Masih pending: tidak ada yang berubah, jangan kunci ticket_types dan tulis payment_logs tiap menit.
+    if (parsed.data.transaction_status === "pending") return;
+    await this.handleNotification(parsed.data);
+  }
+
+  // Dipanggil client setelah popup Snap ditutup, agar status tetap benar walau HTTP notification tidak sampai.
+  async syncTransaction(userId: bigint, orderId: bigint) {
+    const order = await this.paymentRepo.findOwnedOrder(orderId, userId);
+    if (!order) throw new NotFoundError("Order tidak ditemukan");
+    if (order.status !== "pending" || !order.payments[0]?.snap_token) return serializeStatus(order);
+
+    await this.syncFromGateway(order.order_number);
+    return serializeStatus((await this.paymentRepo.findOwnedOrder(orderId, userId))!);
+  }
+
+  // Job berkala: cek ke Midtrans order pending yang punya transaksi Snap, paling dekat kadaluarsa lebih dulu.
+  async syncPendingPayments() {
+    for (const orderNumber of await this.paymentRepo.findOrdersToSync()) {
+      await this.syncFromGateway(orderNumber).catch((error) => console.error(`Gagal sinkron pembayaran ${orderNumber}:`, error));
+    }
   }
 }

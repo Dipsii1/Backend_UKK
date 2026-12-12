@@ -3,7 +3,6 @@ import { ConflictError, NotFoundError } from "../../utils/app-error.js";
 import { formatRupiah } from "../../utils/currency.js";
 import type { CartItemInput, CartRules, CheckoutInput } from "./cart.types.js";
 
-const TAX_RATE = 0.11;
 const SERVICE_FEE = 2500;
 
 const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
@@ -51,11 +50,10 @@ export const cartRules: CartRules = {
         ? (subtotal * voucher.discount_value) / 100
         : voucher.discount_value;
     // max_discount null = tanpa batas; 0 berarti benar-benar 0.
-    // Diskon dan PPN dibulatkan ke rupiah utuh agar total sama persis dengan gross_amount Midtrans.
+    // Diskon dibulatkan ke rupiah utuh agar total sama persis dengan gross_amount Midtrans.
     const discount = Math.round(Math.min(rawDiscount, voucher?.max_discount ?? Infinity, subtotal));
-    const taxable = money(subtotal - discount + SERVICE_FEE);
-    const tax = Math.round(taxable * TAX_RATE);
-    return { subtotal, discount, service_fee: SERVICE_FEE, tax, total: money(taxable + tax) };
+    // Tanpa PPN: kolom tax tetap diisi 0 agar laporan pesanan lama tidak berubah.
+    return { subtotal, discount, service_fee: SERVICE_FEE, tax: 0, total: money(subtotal - discount + SERVICE_FEE) };
   },
 };
 
@@ -104,6 +102,7 @@ export class CartService {
     const result = await this.cartRepo.upsertItem(userId, input.ticket_type_id, input.quantity);
     if (result.reason === "not_found") throw new NotFoundError("Tipe tiket tidak ditemukan");
     if (result.reason === "unavailable") throw new ConflictError("Tiket tidak tersedia untuk dijual");
+    if (result.reason === "seated") throw new ConflictError("Tiket ini memakai kursi, pilih kursinya di denah");
     if (result.reason === "wave_locked") throw new ConflictError("Gelombang ini belum dibuka, gelombang sebelumnya belum habis");
     if (result.reason === "max_purchase") {
       throw new ConflictError(`Maksimal pembelian tiket ini adalah ${result.maxPurchase}`);

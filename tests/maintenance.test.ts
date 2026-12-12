@@ -38,6 +38,7 @@ describe("Stale order expiry job", () => {
       { id: 9n, user_id: 1n, orderItems: [{ ticket_type_id: 5n, quantity: 2 }] },
     ] as never);
     prismaMock.orders.updateMany.mockResolvedValue({ count: 1 } as never);
+    prismaMock.seat_reservations.findMany.mockResolvedValue([] as never);
 
     await new CartRepository(cartRules).expireStaleOrders();
 
@@ -48,6 +49,20 @@ describe("Stale order expiry job", () => {
     });
     expect(prismaMock.ticket_types.update).toHaveBeenCalledWith({ where: { id: 5n }, data: { sold: { decrement: 2 } } });
     expect(prismaMock.voucher_usages.deleteMany).toHaveBeenCalledWith({ where: { order_id: 9n } });
+  });
+
+  it("gives orders with a Snap transaction 5 minutes of grace so the Midtrans sync can record late payments", async () => {
+    prismaMock.$transaction.mockImplementation(((fn: (tx: typeof prismaMock) => unknown) => fn(prismaMock)) as never);
+    prismaMock.orders.findMany.mockResolvedValue([] as never);
+    const before = Date.now();
+
+    await new CartRepository(cartRules).expireStaleOrders();
+
+    const { where } = prismaMock.orders.findMany.mock.calls[0][0] as { where: { OR: { expired_at: { lte: Date }; payments?: unknown }[] } };
+    const [graced, withoutSnap] = where.OR;
+    expect(before - graced.expired_at.lte.getTime()).toBeGreaterThanOrEqual(5 * 60_000);
+    expect(withoutSnap.payments).toEqual({ none: { snap_token: { not: null } } });
+    expect(withoutSnap.expired_at.lte.getTime()).toBeGreaterThanOrEqual(before);
   });
 
   it("does not release stock twice when another transaction already expired the order", async () => {

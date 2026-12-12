@@ -54,6 +54,20 @@ export const midtrans = {
     return { token: data.token, redirect_url: data.redirect_url };
   },
 
+  // Status API dipakai bila HTTP notification tidak sampai (mis. server lokal). null = transaksi belum ada di Midtrans
+  // (Snap dibuat tapi pembeli belum memilih metode bayar). Respons membawa signature_key sama seperti notifikasi.
+  async getStatus(orderId: string): Promise<unknown | null> {
+    const base = env.MIDTRANS_IS_PRODUCTION ? "https://api.midtrans.com" : "https://api.sandbox.midtrans.com";
+    const response = await fetch(`${base}/v2/${encodeURIComponent(orderId)}/status`, {
+      headers: { Accept: "application/json", Authorization: `Basic ${Buffer.from(`${serverKey()}:`).toString("base64")}` },
+      signal: AbortSignal.timeout(10_000),
+    }).catch(() => null);
+    const data = (await response?.json().catch(() => null)) as { status_code?: string } | null;
+    if (data?.status_code === "404") return null;
+    if (!response?.ok || !data) throw new AppError(502, "PAYMENT_GATEWAY_ERROR", "Gagal mengambil status pembayaran");
+    return data;
+  },
+
   // signature_key = SHA512(order_id + status_code + gross_amount + ServerKey)
   isValidSignature(orderId: string, statusCode: string, grossAmount: string, signature: string): boolean {
     const expected = createHash("sha512").update(orderId + statusCode + grossAmount + serverKey()).digest();

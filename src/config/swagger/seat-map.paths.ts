@@ -87,7 +87,7 @@ export const seatMapPaths = {
       },
       responses: {
         "201": response("Kursi ditahan"),
-        "409": response("Kursi tidak tersedia"),
+        "409": response("Kursi tidak tersedia, kuota tiket tidak mencukupi, gelombang belum dibuka, atau melebihi max_purchase"),
       },
     },
   },

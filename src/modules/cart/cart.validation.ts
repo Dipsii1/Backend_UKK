@@ -6,5 +6,6 @@ export const cartItemSchema = z.object({
 });
 
 export const checkoutSchema = z.object({
-  voucher_code: z.string().trim().min(1).max(100).optional(),
+  // Kode voucher selalu disimpan huruf besar.
+  voucher_code: z.string().trim().min(1).max(100).transform((code) => code.toUpperCase()).optional(),
 });
