@@ -52,6 +52,7 @@ export const paymentPaths = {
         "401": ok("Belum login"),
         "403": ok("Khusus role buyer"),
         "404": ok("Order tidak ditemukan / bukan milik pengguna"),
+        "429": ok("Terlalu banyak request (maks. 30 per menit per IP)"),
         "502": ok("Midtrans gagal dihubungi"),
         "503": ok("MIDTRANS_SERVER_KEY belum dikonfigurasi"),
       },

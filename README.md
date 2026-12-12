@@ -388,6 +388,10 @@ Testing memakai Vitest, Supertest, dan `vitest-mock-extended`. Unit test memock 
 
 ## 📝 Changelog
 
+### 2026-12-12 — Perbaikan hasil audit: hapus item keranjang & batas sync
+- `DELETE /cart/items/:ticketTypeId` kini berjalan dalam transaksi `Serializable` dan hanya menghapus hold kursi yang masih milik keranjang, sehingga checkout paralel tidak bisa kehilangan kursinya.
+- `POST /payments/:orderId/sync` dibatasi 30 request per menit per IP karena tiap panggilan memakai Server Key ke Status API Midtrans.
+
 ### 2026-12-12 — Perbaikan hasil audit: hold kursi & job sinkron
 - `POST /seat-maps/:id/reservations` kini memakai aturan kuota dan gelombang yang sama dengan `PUT /cart/items`: ditolak `409` bila `sold` + hold aktif semua keranjang + kursi baru melebihi `quota`, atau gelombang sebelumnya masih dijual. Lock `ticket_types` diambil sebelum lock kursi agar urutan lock sama dengan cart dan pembayaran.
 - Job sinkron Midtrans tidak memproses status yang masih `pending` (tidak ada lock `ticket_types` maupun baris `payment_logs` tiap menit).

@@ -18,6 +18,18 @@ beforeEach(() => {
   prismaMock.order_items.aggregate.mockResolvedValue({ _sum: { quantity: 0 } } as never);
 });
 
+describe("CartRepository.removeItem", () => {
+  it("runs Serializable and only deletes seat holds that still belong to the cart", async () => {
+    prismaMock.carts.findUnique.mockResolvedValue({ id: 1n } as never);
+    prismaMock.seat_reservations.findMany.mockResolvedValue([{ seat_id: 31n }] as never);
+    prismaMock.cart_items.deleteMany.mockResolvedValue({ count: 1 } as never);
+
+    await expect(new CartRepository(cartRules).removeItem(1n, 5n)).resolves.toBe(true);
+    expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
+    expect(prismaMock.seat_reservations.deleteMany).toHaveBeenCalledWith({ where: { cart_id: 1n, seat_id: { in: [31n] } } });
+  });
+});
+
 describe("CartRepository.upsertItem quota guard", () => {
   const arrange = (sold: number, reservedByOthers: number) => {
     prismaMock.ticket_types.findUnique.mockResolvedValue(ticket(sold) as never);

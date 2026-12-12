@@ -236,8 +236,9 @@ export class CartRepository {
     });
   }
 
+  // Serializable + filter cart_id: checkout paralel yang sudah memindahkan kursi ke order tidak boleh ikut terlepas.
   async removeItem(userId: bigint, ticketTypeId: bigint) {
-    return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    return runSerializable(async (tx) => {
       const cart = await tx.carts.findUnique({ where: { user_id: userId } });
       if (!cart) return false;
       const reservedSeats = await tx.seat_reservations.findMany({
@@ -246,7 +247,7 @@ export class CartRepository {
       });
       if (reservedSeats.length) {
         await tx.seats.updateMany({ where: { id: { in: reservedSeats.map((seat) => seat.seat_id) }, status: "held" }, data: { status: "available" } });
-        await tx.seat_reservations.deleteMany({ where: { seat_id: { in: reservedSeats.map((seat) => seat.seat_id) } } });
+        await tx.seat_reservations.deleteMany({ where: { cart_id: cart.id, seat_id: { in: reservedSeats.map((seat) => seat.seat_id) } } });
       }
       const deleted = await tx.cart_items.deleteMany({ where: { cart_id: cart.id, ticket_type_id: ticketTypeId } });
       await tx.ticket_locks.deleteMany({ where: { cart_id: cart.id, ticket_type_id: ticketTypeId } });
