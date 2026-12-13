@@ -27,6 +27,7 @@ vi.mock("../src/modules/cart/cart.service.js", () => ({ CartService: services.fa
 vi.mock("../src/modules/payment/payment.service.js", () => ({ PaymentService: services.fake("payment"), paymentRules: {} }));
 vi.mock("../src/modules/check-in/check-in.service.js", () => ({ CheckInService: services.fake("checkIn"), checkInRules: {} }));
 vi.mock("../src/modules/ticket/ticket.service.js", () => ({ TicketService: services.fake("ticket") }));
+vi.mock("../src/modules/order/order.service.js", () => ({ OrderService: services.fake("order") }));
 vi.mock("../src/modules/notification/notification.service.js", () => ({ NotificationService: services.fake("notification") }));
 vi.mock("../src/modules/analytics/analytics.service.js", () => ({ AnalyticsService: services.fake("analytics") }));
 vi.mock("../src/modules/seat-map/seat-map.service.js", () => ({ SeatMapService: services.fake("seatMap") }));
@@ -121,6 +122,7 @@ const cases: Case[] = [
   { role: null, method: "post", path: "/api/v1/payments/midtrans/webhook", body: notification, service: "payment.handleNotification", returns: { result: "applied" }, status: 200 },
   { role: "buyer", method: "get", path: "/api/v1/me/tickets", service: "ticket.getMyTickets", status: 200, args: [ids.buyer, 1, 10] },
   { role: "buyer", method: "get", path: "/api/v1/me/tickets/21", service: "ticket.getMyTicket", status: 200, args: [ids.buyer, 21n] },
+  { role: "buyer", method: "get", path: "/api/v1/me/orders?page=2&limit=5", service: "order.getMyOrders", status: 200, args: [ids.buyer, 2, 5] },
   // Check-in
   { role: "organizer", method: "post", path: "/api/v1/check-in", body: { event_id: "5", qr_token: "a".repeat(43) }, service: "checkIn.checkIn", status: 200, args: [ids.organizer, "organizer", { event_id: 5n, qr_token: "a".repeat(43) }] },
   // Notifications

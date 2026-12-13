@@ -21,6 +21,8 @@ export type MyTicket = {
     gate_open_at: Date | null;
     start_at: Date;
     end_at: Date;
+    banner: string | null;
+    thumbnail: string | null;
     venue: {
       name: string;
       address: string | null;

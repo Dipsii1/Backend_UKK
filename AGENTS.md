@@ -70,6 +70,7 @@ Backend_UKK/
     │   ├── cart/              # keranjang, ticket lock, checkout
     │   ├── payment/           # Midtrans Core API (VA, QRIS, GoPay): charge & webhook notifikasi
     │   ├── ticket/            # e-ticket buyer (GET /me/tickets) + QR
+    │   ├── order/             # riwayat transaksi buyer (GET /me/orders)
     │   ├── check-in/          # scan & validasi QR e-ticket
     │   ├── health/            # GET /api/v1/health (cek koneksi database)
     │   ├── notification/      # notifikasi user, Expo push token, broadcast admin

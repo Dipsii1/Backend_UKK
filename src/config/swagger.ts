@@ -9,6 +9,7 @@ import { cartPaths } from "./swagger/cart.paths.js";
 import { healthPaths } from "./swagger/health.paths.js";
 import { paymentPaths } from "./swagger/payment.paths.js";
 import { ticketPaths } from "./swagger/ticket.paths.js";
+import { orderPaths } from "./swagger/order.paths.js";
 import { notificationPaths } from "./swagger/notification.paths.js";
 import { seatMapPaths } from "./swagger/seat-map.paths.js";
 import { analyticsPaths } from "./swagger/analytics.paths.js";
@@ -28,11 +29,12 @@ const swaggerDocument = {
     { name: "Cart", description: "Keranjang sementara, reservasi tiket, dan checkout" },
     { name: "Payments", description: "Pembayaran Midtrans Core API (VA, QRIS, GoPay) dan webhook notifikasi" },
     { name: "Tickets", description: "E-ticket milik buyer beserta QR" },
+    { name: "Orders", description: "Riwayat transaksi milik buyer" },
     { name: "Check-in", description: "Scan dan validasi QR e-ticket" },
     { name: "Seat maps", description: "Denah kursi organizer dan reservasi kursi buyer" },
     { name: "Master data", description: "Kategori, tag, wilayah, venue, dan banner (kelola khusus admin)" },
   ],
-  paths: { ...healthPaths, ...authPaths, ...usersPaths, ...eventPaths, ...organizerPaths, ...adminPaths, ...cartPaths, ...paymentPaths, ...ticketPaths, ...notificationPaths, ...seatMapPaths, ...analyticsPaths, ...masterDataPaths },
+  paths: { ...healthPaths, ...authPaths, ...usersPaths, ...eventPaths, ...organizerPaths, ...adminPaths, ...cartPaths, ...paymentPaths, ...ticketPaths, ...orderPaths, ...notificationPaths, ...seatMapPaths, ...analyticsPaths, ...masterDataPaths },
   components: {
     securitySchemes: {
       bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" },

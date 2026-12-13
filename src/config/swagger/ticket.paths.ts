@@ -37,6 +37,8 @@ const myTicket = {
         gate_open_at: { type: "string", format: "date-time", nullable: true },
         start_at: { type: "string", format: "date-time" },
         end_at: { type: "string", format: "date-time" },
+        banner: { type: "string", nullable: true },
+        thumbnail: { type: "string", nullable: true },
         venue: { type: "object", properties: { name: { type: "string" }, address: { type: "string", nullable: true } } },
       },
     },

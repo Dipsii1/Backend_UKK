@@ -26,6 +26,8 @@ export class TicketRepository {
             gate_open_at: true,
             start_at: true,
             end_at: true,
+            banner: true,
+            thumbnail: true,
             venue: { select: { name: true, address: true } },
           },
         },
