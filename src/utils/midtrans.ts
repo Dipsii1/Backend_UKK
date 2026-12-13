@@ -2,16 +2,30 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { env } from "../config/env.js";
 import { AppError } from "./app-error.js";
 
-export interface SnapTransactionInput {
+export const PAYMENT_METHODS = ["bca_va", "bni_va", "bri_va", "permata_va", "qris", "gopay"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export interface ChargeInput {
   orderId: string;
   grossAmount: number;
+  method: PaymentMethod;
   expiresAt: Date;
   now: Date;
 }
 
-export interface SnapTransaction {
-  token: string;
-  redirect_url: string;
+export interface ChargeResult {
+  transaction_id: string;
+  va_number: string | null;
+  qr_url: string | null;
+  deeplink_url: string | null;
+}
+
+interface ChargeResponse {
+  status_code?: string;
+  transaction_id?: string;
+  va_numbers?: { va_number: string }[];
+  permata_va_number?: string;
+  actions?: { name: string; url: string }[];
 }
 
 const serverKey = (): string => {
@@ -24,11 +38,10 @@ const toWib = (date: Date) =>
   new Date(date.getTime() + 7 * 3_600_000).toISOString().slice(0, 19).replace("T", " ") + " +0700";
 
 export const midtrans = {
-  async createSnapTransaction(input: SnapTransactionInput): Promise<SnapTransaction> {
-    const url = env.MIDTRANS_IS_PRODUCTION
-      ? "https://app.midtrans.com/snap/v1/transactions"
-      : "https://app.sandbox.midtrans.com/snap/v1/transactions";
-    const response = await fetch(url, {
+  async createCharge(input: ChargeInput): Promise<ChargeResult> {
+    const base = env.MIDTRANS_IS_PRODUCTION ? "https://api.midtrans.com" : "https://api.sandbox.midtrans.com";
+    const bank = input.method.endsWith("_va") ? input.method.slice(0, -3) : null;
+    const response = await fetch(`${base}/v2/charge`, {
       method: "POST",
       headers: {
         Accept: "application/json",
@@ -36,26 +49,35 @@ export const midtrans = {
         Authorization: `Basic ${Buffer.from(`${serverKey()}:`).toString("base64")}`,
       },
       body: JSON.stringify({
+        payment_type: bank ? "bank_transfer" : input.method,
         transaction_details: { order_id: input.orderId, gross_amount: input.grossAmount },
-        // Snap kadaluarsa bersamaan dengan order, agar pembayaran tidak terjadi setelah stok dilepas.
-        expiry: {
-          start_time: toWib(input.now),
+        ...(bank && { bank_transfer: { bank } }),
+        // Transaksi kadaluarsa bersamaan dengan order, agar pembayaran tidak terjadi setelah stok dilepas.
+        custom_expiry: {
+          order_time: toWib(input.now),
+          expiry_duration: Math.floor((input.expiresAt.getTime() - input.now.getTime()) / 60_000),
           unit: "minute",
-          duration: Math.floor((input.expiresAt.getTime() - input.now.getTime()) / 60_000),
         },
       }),
       signal: AbortSignal.timeout(10_000),
     }).catch(() => null);
 
-    const data = (await response?.json().catch(() => null)) as Partial<SnapTransaction> | null;
-    if (!response?.ok || !data?.token || !data.redirect_url) {
+    // Midtrans bisa membalas HTTP 200 dengan status_code gagal di body; transaksi baru sah bila status_code "201".
+    const data = (await response?.json().catch(() => null)) as ChargeResponse | null;
+    if (!response?.ok || data?.status_code !== "201" || !data.transaction_id) {
       throw new AppError(502, "PAYMENT_GATEWAY_ERROR", "Gagal membuat transaksi pembayaran");
     }
-    return { token: data.token, redirect_url: data.redirect_url };
+    const action = (name: string) => data.actions?.find((item) => item.name === name)?.url ?? null;
+    return {
+      transaction_id: data.transaction_id,
+      va_number: data.va_numbers?.[0]?.va_number ?? data.permata_va_number ?? null,
+      qr_url: action("generate-qr-code"),
+      deeplink_url: action("deeplink-redirect"),
+    };
   },
 
-  // Status API dipakai bila HTTP notification tidak sampai (mis. server lokal). null = transaksi belum ada di Midtrans
-  // (Snap dibuat tapi pembeli belum memilih metode bayar). Respons membawa signature_key sama seperti notifikasi.
+  // Status API dipakai bila HTTP notification tidak sampai (mis. server lokal). null = transaksi belum ada di Midtrans.
+  // Respons membawa signature_key sama seperti notifikasi.
   async getStatus(orderId: string): Promise<unknown | null> {
     const base = env.MIDTRANS_IS_PRODUCTION ? "https://api.midtrans.com" : "https://api.sandbox.midtrans.com";
     const response = await fetch(`${base}/v2/${encodeURIComponent(orderId)}/status`, {

@@ -61,7 +61,7 @@ describe("Stale order expiry job", () => {
     const { where } = prismaMock.orders.findMany.mock.calls[0][0] as { where: { OR: { expired_at: { lte: Date }; payments?: unknown }[] } };
     const [graced, withoutSnap] = where.OR;
     expect(before - graced.expired_at.lte.getTime()).toBeGreaterThanOrEqual(5 * 60_000);
-    expect(withoutSnap.payments).toEqual({ none: { snap_token: { not: null } } });
+    expect(withoutSnap.payments).toEqual({ none: { provider_transaction_id: { not: null } } });
     expect(withoutSnap.expired_at.lte.getTime()).toBeGreaterThanOrEqual(before);
   });
 

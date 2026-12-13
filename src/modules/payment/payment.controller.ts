@@ -9,7 +9,7 @@ const paymentService = new PaymentService(new PaymentRepository(paymentRules));
 export class PaymentController {
   static create = asyncHandler(async (req: Request, res: Response) => {
     const orderId = BigInt(req.params.orderId as string);
-    const result = await paymentService.createTransaction(req.userId!, orderId);
+    const result = await paymentService.createTransaction(req.userId!, orderId, req.body.method);
     if (result.created) {
       sendSuccess(res, result.data, "Transaksi pembayaran berhasil dibuat", 201);
       return;

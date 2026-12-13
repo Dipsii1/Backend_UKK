@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { prisma } from "../../lib/prisma.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { lockTicketType, releasePendingOrder, runSerializable } from "../cart/cart.repository.js";
-import type { SnapTransaction } from "../../utils/midtrans.js";
+import type { ChargeResult, PaymentMethod } from "../../utils/midtrans.js";
 import type { MidtransNotification, NotificationResult, PaymentRules, PaymentTarget } from "./payment.types.js";
 
 const lockOrder = (tx: Prisma.TransactionClient, orderId: bigint) =>
@@ -32,10 +32,16 @@ export class PaymentRepository {
     });
   }
 
-  async saveSnap(paymentId: bigint, snap: SnapTransaction) {
+  async saveCharge(paymentId: bigint, method: PaymentMethod, charge: ChargeResult) {
     return prisma.payments.update({
       where: { id: paymentId },
-      data: { snap_token: snap.token, redirect_url: snap.redirect_url },
+      data: {
+        payment_method: method,
+        provider_transaction_id: charge.transaction_id,
+        va_number: charge.va_number,
+        qr_url: charge.qr_url,
+        deeplink_url: charge.deeplink_url,
+      },
     });
   }
 
@@ -57,7 +63,7 @@ export class PaymentRepository {
       select: {
         order_number: true,
         status: true,
-        payments: { orderBy: { created_at: "desc" }, take: 1, select: { status: true, snap_token: true } },
+        payments: { orderBy: { created_at: "desc" }, take: 1, select: { status: true, provider_transaction_id: true } },
       },
     });
   }
@@ -65,7 +71,7 @@ export class PaymentRepository {
   // shortcut: maksimal 50 order per menit dicek ke Midtrans; naikkan atau paralelkan bila order pending lebih banyak.
   async findOrdersToSync() {
     const orders = await prisma.orders.findMany({
-      where: { status: "pending", payments: { some: { status: "pending", snap_token: { not: null } } } },
+      where: { status: "pending", payments: { some: { status: "pending", provider_transaction_id: { not: null } } } },
       orderBy: { expired_at: "asc" },
       take: 50,
       select: { order_number: true },
@@ -105,7 +111,7 @@ export class PaymentRepository {
       const order = await tx.orders.findUniqueOrThrow({ where: { id: payment.order_id } });
       const providerData = {
         provider_transaction_id: payload.transaction_id ?? current.provider_transaction_id,
-        payment_method: payload.payment_type ?? current.payment_method,
+        payment_method: current.payment_method ?? payload.payment_type,
       };
 
       if (current.status === "pending" && target.payment === "pending") {

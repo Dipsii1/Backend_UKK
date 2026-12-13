@@ -102,7 +102,7 @@
     {
       "name": "Payments",
       "item": [
-        { "name": "Create Midtrans Snap Transaction (Buyer)", "request": { "method": "POST", "url": "{{baseUrl}}/payments/{{orderId}}" } },
+        { "name": "Create Midtrans Core API Transaction (Buyer)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"method\": \"bca_va\"\n}" }, "url": "{{baseUrl}}/payments/{{orderId}}" } },
         { "name":  "Midtrans Webhook (dipanggil Midtrans)", "request":  { "auth":  { "type":  "noauth" }, "method":  "POST", "header":  [{ "key":  "Content-Type", "value":  "application/json" }], "body":  { "mode":  "raw", "raw":  "{\n  \"order_id\":  \"ORD-...\",\n  \"status_code\":  \"200\",\n  \"gross_amount\":  \"116550.00\",\n  \"signature_key\":  \"<SHA512(order_id+status_code+gross_amount+ServerKey)>\",\n  \"transaction_status\":  \"settlement\",\n  \"transaction_id\":  \"...\",\n  \"payment_type\":  \"bank_transfer\"\n}" }, "url":  "{{baseUrl}}/payments/midtrans/webhook" }}
       ]
     },

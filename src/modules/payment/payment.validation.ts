@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { PAYMENT_METHODS } from "../../utils/midtrans.js";
+
+export const createPaymentSchema = z.object({ method: z.enum(PAYMENT_METHODS) });
 
 // Field yang dipakai untuk verifikasi; field lain dari Midtrans tetap disimpan apa adanya di payment_logs.
 export const midtransNotificationSchema = z.looseObject({

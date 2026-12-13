@@ -80,7 +80,7 @@ if (isEntryPoint) {
     const seatMapService = new SeatMapService(new SeatMapRepository(cartRules));
     const paymentService = new PaymentService(new PaymentRepository(paymentRules));
     // Sinkron Midtrans bisa lama saat Midtrans lambat; putaran baru dilewati selama putaran sebelumnya belum selesai.
-    // Pelepasan order tidak menunggu sinkron: order bertransaksi Snap baru dilepas 5 menit setelah kadaluarsa.
+    // Pelepasan order tidak menunggu sinkron: order bertransaksi Midtrans baru dilepas 5 menit setelah kadaluarsa.
     let syncing = false;
     setInterval(() => {
       cartService.expireStaleOrders().catch((error) => console.error("Gagal melepas order kadaluarsa:", error));

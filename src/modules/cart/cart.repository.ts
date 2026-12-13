@@ -5,7 +5,7 @@ import type { CartRules, VoucherSnapshot } from "./cart.types.js";
 import { toNumber } from "../../utils/currency.js";
 
 const MAX_SERIALIZATION_RETRIES = 3;
-// Order yang sudah punya transaksi Snap diberi waktu tambahan agar job sinkron Midtrans sempat mencatat pembayaran
+// Order yang sudah punya transaksi Midtrans diberi waktu tambahan agar job sinkron Midtrans sempat mencatat pembayaran
 // yang dilakukan menjelang kadaluarsa sebelum stoknya dilepas.
 const SNAP_GRACE_MS = 5 * 60_000;
 
@@ -99,7 +99,7 @@ export class CartRepository {
         status: "pending",
         OR: [
           { expired_at: { lte: new Date(now.getTime() - SNAP_GRACE_MS) } },
-          { expired_at: { lte: now }, payments: { none: { snap_token: { not: null } } } },
+          { expired_at: { lte: now }, payments: { none: { provider_transaction_id: { not: null } } } },
         ],
       },
       include: { orderItems: { select: { ticket_type_id: true, quantity: true } } },

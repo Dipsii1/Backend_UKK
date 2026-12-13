@@ -23,12 +23,27 @@ export const paymentPaths = {
     post: {
       tags: ["Payments"],
       security: auth,
-      summary: "Buat transaksi Midtrans Snap dari order pending milik buyer",
+      summary: "Buat transaksi Midtrans Core API dari order pending milik buyer",
       description:
-        "Tanpa body. gross_amount dihitung server dari total order (dibulatkan ke rupiah). Snap kadaluarsa bersamaan dengan order. Bila transaksi pending sudah ada, token yang sama dikembalikan (200).",
+        "Buyer memilih metode bayar; tampilan pembayaran dibuat aplikasi sendiri. gross_amount dihitung server dari total order (dibulatkan ke rupiah). Transaksi kadaluarsa bersamaan dengan order. VA → tampilkan va_number; QRIS → tampilkan gambar qr_url; GoPay → buka deeplink_url (atau tampilkan qr_url). Bila transaksi pending sudah ada, transaksi yang sama dikembalikan (200) walau method berbeda.",
       parameters: [{ name: "orderId", in: "path", required: true, schema: { type: "string", example: "1" } }],
+      requestBody: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              required: ["method"],
+              properties: {
+                method: { type: "string", enum: ["bca_va", "bni_va", "bri_va", "permata_va", "qris", "gopay"], example: "bca_va" },
+              },
+            },
+          },
+        },
+      },
       responses: {
-        "201": ok("Transaksi dibuat: payment_id, order_number, gross_amount, snap_token, redirect_url, expired_at"),
+        "201": ok("Transaksi dibuat: payment_id, order_number, gross_amount, status, payment_method, va_number, qr_url, deeplink_url, expired_at"),
+        "400": ok("method tidak valid"),
         "200": ok("Transaksi pending sudah ada"),
         "401": ok("Belum login"),
         "403": ok("Khusus role buyer"),
@@ -45,7 +60,7 @@ export const paymentPaths = {
       security: auth,
       summary: "Sinkronkan status pembayaran order milik buyer dari Midtrans",
       description:
-        "Tanpa body. Panggil setelah popup Snap ditutup (onSuccess/onPending/onClose). Bila order masih pending dan punya transaksi Snap, server menanyakan Status API Midtrans lalu memprosesnya seperti HTTP notification (signature dan gross_amount diverifikasi). Server juga menjalankan sinkronisasi ini tiap menit untuk order pending.",
+        "Tanpa body. Panggil setelah buyer menekan \"Saya sudah bayar\" atau kembali dari aplikasi GoPay. Bila order masih pending dan punya transaksi Midtrans, server menanyakan Status API Midtrans lalu memprosesnya seperti HTTP notification (signature dan gross_amount diverifikasi). Server juga menjalankan sinkronisasi ini tiap menit untuk order pending.",
       parameters: [{ name: "orderId", in: "path", required: true, schema: { type: "string", example: "1" } }],
       responses: {
         "200": ok("Status terbaru: order_number, order_status, payment_status"),

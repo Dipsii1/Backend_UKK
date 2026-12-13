@@ -893,8 +893,9 @@ model payments {
   payment_method          String?
   provider                String?
   provider_transaction_id String? @unique
-  snap_token              String?
-  redirect_url            String?
+  va_number               String?
+  qr_url                  String?
+  deeplink_url            String?
 
   gross_amount Decimal       @db.Decimal(12, 2)
   status       PaymentStatus @default(pending)

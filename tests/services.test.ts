@@ -645,7 +645,7 @@ describe("Hardening", () => {
 
 describe("PaymentService", () => {
   const order = { id: 9n, order_number: "ORD-9", total: 116550, status: "pending", expired_at: new Date(Date.now() + 10 * 60_000) };
-  const pendingPayment = { id: 3n, order_id: 9n, order: { user_id: 1n }, public_id: "pay-1", gross_amount: 116550, status: "pending", snap_token: null, redirect_url: null };
+  const pendingPayment = { id: 3n, order_id: 9n, order: { user_id: 1n }, public_id: "pay-1", gross_amount: 116550, status: "pending", provider_transaction_id: null, payment_method: null, va_number: null, qr_url: null, deeplink_url: null };
   const notification = {
     order_id: "ORD-9",
     status_code: "200",
@@ -655,54 +655,55 @@ describe("PaymentService", () => {
     transaction_id: "mid-1",
   };
   const gateway = (overrides = {}) => ({
-    createSnapTransaction: vi.fn().mockResolvedValue({ token: "snap-1", redirect_url: "https://snap/1" }),
+    createCharge: vi.fn().mockResolvedValue({ transaction_id: "mid-1", va_number: "12345", qr_url: null, deeplink_url: null }),
     isValidSignature: vi.fn().mockReturnValue(true),
     getStatus: vi.fn().mockResolvedValue(notification),
     ...overrides,
   });
 
-  it("sends the server-side order total and stored order number to Snap", async () => {
+  it("charges the server-side order total and stored order number with the chosen method", async () => {
     const now = new Date();
     const repository = {
       reserve: vi.fn().mockResolvedValue({ reason: "created", order, payment: pendingPayment, now }),
-      saveSnap: vi.fn().mockResolvedValue({ ...pendingPayment, snap_token: "snap-1", redirect_url: "https://snap/1" }),
+      saveCharge: vi.fn().mockResolvedValue({ ...pendingPayment, provider_transaction_id: "mid-1", payment_method: "bca_va", va_number: "12345" }),
     };
-    const snap = gateway();
-    const service = new PaymentService(repository as never, snap);
+    const midtransGateway = gateway();
+    const service = new PaymentService(repository as never, midtransGateway);
 
-    await expect(service.createTransaction(1n, 9n)).resolves.toMatchObject({ created: true, data: { snap_token: "snap-1", gross_amount: 116550 } });
+    await expect(service.createTransaction(1n, 9n, "bca_va")).resolves.toMatchObject({ created: true, data: { va_number: "12345", payment_method: "bca_va", gross_amount: 116550 } });
     expect(repository.reserve).toHaveBeenCalledWith(9n, 1n);
-    expect(snap.createSnapTransaction).toHaveBeenCalledWith({ orderId: "ORD-9", grossAmount: 116550, expiresAt: order.expired_at, now });
+    expect(midtransGateway.createCharge).toHaveBeenCalledWith({ orderId: "ORD-9", grossAmount: 116550, method: "bca_va", expiresAt: order.expired_at, now });
+    expect(repository.saveCharge).toHaveBeenCalledWith(3n, "bca_va", { transaction_id: "mid-1", va_number: "12345", qr_url: null, deeplink_url: null });
   });
 
-  it("returns the existing Snap token instead of creating a duplicate transaction", async () => {
-    const repository = { reserve: vi.fn().mockResolvedValue({ reason: "exists", order, payment: { ...pendingPayment, snap_token: "snap-1" }, now: new Date() }) };
-    const snap = gateway();
-    const service = new PaymentService(repository as never, snap);
+  it("returns the existing Midtrans transaction instead of charging the order twice", async () => {
+    const repository = { reserve: vi.fn().mockResolvedValue({ reason: "exists", order, payment: { ...pendingPayment, provider_transaction_id: "mid-1", va_number: "12345" }, now: new Date() }) };
+    const midtransGateway = gateway();
+    const service = new PaymentService(repository as never, midtransGateway);
 
-    await expect(service.createTransaction(1n, 9n)).resolves.toMatchObject({ created: false, data: { snap_token: "snap-1" } });
-    expect(snap.createSnapTransaction).not.toHaveBeenCalled();
+    await expect(service.createTransaction(1n, 9n, "qris")).resolves.toMatchObject({ created: false, data: { va_number: "12345" } });
+    expect(midtransGateway.createCharge).not.toHaveBeenCalled();
   });
 
   it("rejects payment for orders that are not owned or not payable", async () => {
     const notFound = new PaymentService({ reserve: vi.fn().mockResolvedValue({ reason: "not_found" }) } as never, gateway());
     const notPayable = new PaymentService({ reserve: vi.fn().mockResolvedValue({ reason: "not_payable" }) } as never, gateway());
 
-    await expect(notFound.createTransaction(1n, 9n)).rejects.toBeInstanceOf(NotFoundError);
-    await expect(notPayable.createTransaction(1n, 9n)).rejects.toBeInstanceOf(ConflictError);
+    await expect(notFound.createTransaction(1n, 9n, "qris")).rejects.toBeInstanceOf(NotFoundError);
+    await expect(notPayable.createTransaction(1n, 9n, "qris")).rejects.toBeInstanceOf(ConflictError);
   });
 
   it("releases the payment slot when Midtrans fails", async () => {
     const repository = {
       reserve: vi.fn().mockResolvedValue({ reason: "created", order, payment: pendingPayment, now: new Date() }),
       deletePayment: vi.fn().mockResolvedValue(undefined),
-      saveSnap: vi.fn(),
+      saveCharge: vi.fn(),
     };
-    const service = new PaymentService(repository as never, gateway({ createSnapTransaction: vi.fn().mockRejectedValue(new Error("gateway down")) }));
+    const service = new PaymentService(repository as never, gateway({ createCharge: vi.fn().mockRejectedValue(new Error("gateway down")) }));
 
-    await expect(service.createTransaction(1n, 9n)).rejects.toThrow("gateway down");
+    await expect(service.createTransaction(1n, 9n, "gopay")).rejects.toThrow("gateway down");
     expect(repository.deletePayment).toHaveBeenCalledWith(3n);
-    expect(repository.saveSnap).not.toHaveBeenCalled();
+    expect(repository.saveCharge).not.toHaveBeenCalled();
   });
 
   it("rejects notifications with an invalid signature before touching the database", async () => {
@@ -739,42 +740,42 @@ describe("PaymentService", () => {
   });
 
   it("syncs a pending Snap order from the Midtrans Status API through the verified notification path", async () => {
-    const pendingOrder = { order_number: "ORD-9", status: "pending", payments: [{ status: "pending", snap_token: "snap-1" }] };
+    const pendingOrder = { order_number: "ORD-9", status: "pending", payments: [{ status: "pending", provider_transaction_id: "mid-1" }] };
     const repository = {
       findOwnedOrder: vi.fn()
         .mockResolvedValueOnce(pendingOrder)
-        .mockResolvedValueOnce({ ...pendingOrder, status: "paid", payments: [{ status: "settlement", snap_token: "snap-1" }] }),
+        .mockResolvedValueOnce({ ...pendingOrder, status: "paid", payments: [{ status: "settlement", provider_transaction_id: "mid-1" }] }),
       findByOrderNumber: vi.fn().mockResolvedValue(pendingPayment),
       applyNotification: vi.fn().mockResolvedValue("applied"),
       findSeatIdsByOrder: vi.fn().mockResolvedValue([]),
     };
-    const snap = gateway();
-    const service = new PaymentService(repository as never, snap);
+    const midtransGateway = gateway();
+    const service = new PaymentService(repository as never, midtransGateway);
 
     await expect(service.syncTransaction(1n, 9n)).resolves.toEqual({ order_number: "ORD-9", order_status: "paid", payment_status: "settlement" });
     expect(repository.findOwnedOrder).toHaveBeenCalledWith(9n, 1n);
-    expect(snap.getStatus).toHaveBeenCalledWith("ORD-9");
-    expect(snap.isValidSignature).toHaveBeenCalled();
+    expect(midtransGateway.getStatus).toHaveBeenCalledWith("ORD-9");
+    expect(midtransGateway.isValidSignature).toHaveBeenCalled();
     expect(repository.applyNotification).toHaveBeenCalledWith(pendingPayment, notification, { payment: "settlement", order: "paid" });
   });
 
   it("does not call Midtrans for orders that are not pending, and leaves orders Midtrans does not know yet", async () => {
-    const snap = gateway({ getStatus: vi.fn().mockResolvedValue(null) });
-    const paid = { order_number: "ORD-9", status: "paid", payments: [{ status: "settlement", snap_token: "snap-1" }] };
-    const service = new PaymentService({ findOwnedOrder: vi.fn().mockResolvedValue(paid) } as never, snap);
+    const midtransGateway = gateway({ getStatus: vi.fn().mockResolvedValue(null) });
+    const paid = { order_number: "ORD-9", status: "paid", payments: [{ status: "settlement", provider_transaction_id: "mid-1" }] };
+    const service = new PaymentService({ findOwnedOrder: vi.fn().mockResolvedValue(paid) } as never, midtransGateway);
     await expect(service.syncTransaction(1n, 9n)).resolves.toMatchObject({ order_status: "paid" });
-    expect(snap.getStatus).not.toHaveBeenCalled();
+    expect(midtransGateway.getStatus).not.toHaveBeenCalled();
 
     const repository = { findOrdersToSync: vi.fn().mockResolvedValue(["ORD-9"]), findByOrderNumber: vi.fn() };
-    await new PaymentService(repository as never, snap).syncPendingPayments();
-    expect(snap.getStatus).toHaveBeenCalledWith("ORD-9");
+    await new PaymentService(repository as never, midtransGateway).syncPendingPayments();
+    expect(midtransGateway.getStatus).toHaveBeenCalledWith("ORD-9");
     expect(repository.findByOrderNumber).not.toHaveBeenCalled();
 
     // Status masih pending di Midtrans: tidak diproses, jadi tidak ada lock maupun payment_logs.
     const stillPending = gateway({ getStatus: vi.fn().mockResolvedValue({ ...notification, transaction_status: "pending", status_code: "201" }) });
     await new PaymentService(repository as never, stillPending).syncPendingPayments();
     expect(repository.findByOrderNumber).not.toHaveBeenCalled();
-    await expect(new PaymentService({ findOwnedOrder: vi.fn().mockResolvedValue(null) } as never, snap).syncTransaction(1n, 9n)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(new PaymentService({ findOwnedOrder: vi.fn().mockResolvedValue(null) } as never, midtransGateway).syncTransaction(1n, 9n)).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it("verifies signature_key as SHA512(order_id + status_code + gross_amount + ServerKey)", () => {
@@ -784,6 +785,43 @@ describe("PaymentService", () => {
 
     expect(midtrans.isValidSignature("ORD-9", "200", "116550.00", signature)).toBe(true);
     expect(midtrans.isValidSignature("ORD-9", "200", "1.00", signature)).toBe(false);
+    env.MIDTRANS_SERVER_KEY = original;
+  });
+
+  it("builds Core API charges per method and maps VA, Permata, QR and deeplink responses", async () => {
+    const original = env.MIDTRANS_SERVER_KEY;
+    env.MIDTRANS_SERVER_KEY = "SB-Mid-server-test";
+    const reply = (body: object) => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    const now = new Date("2026-12-13T03:00:00Z");
+    const input = { orderId: "ORD-9", grossAmount: 116550, expiresAt: new Date(now.getTime() + 15 * 60_000), now };
+
+    fetchMock.mockReturnValueOnce(reply({ status_code: "201", transaction_id: "t1", va_numbers: [{ bank: "bca", va_number: "111" }] }));
+    await expect(midtrans.createCharge({ ...input, method: "bca_va" })).resolves.toEqual({ transaction_id: "t1", va_number: "111", qr_url: null, deeplink_url: null });
+    const body = JSON.parse(fetchMock.mock.calls[0][1]!.body as string);
+    expect(body).toMatchObject({
+      payment_type: "bank_transfer",
+      bank_transfer: { bank: "bca" },
+      transaction_details: { order_id: "ORD-9", gross_amount: 116550 },
+      custom_expiry: { order_time: "2026-12-13 10:00:00 +0700", expiry_duration: 15, unit: "minute" },
+    });
+
+    fetchMock.mockReturnValueOnce(reply({ status_code: "201", transaction_id: "t2", permata_va_number: "222" }));
+    await expect(midtrans.createCharge({ ...input, method: "permata_va" })).resolves.toMatchObject({ va_number: "222" });
+
+    fetchMock.mockReturnValueOnce(reply({
+      status_code: "201",
+      transaction_id: "t3",
+      actions: [{ name: "generate-qr-code", url: "https://qr" }, { name: "deeplink-redirect", url: "gojek://pay" }],
+    }));
+    await expect(midtrans.createCharge({ ...input, method: "gopay" })).resolves.toEqual({ transaction_id: "t3", va_number: null, qr_url: "https://qr", deeplink_url: "gojek://pay" });
+    expect(JSON.parse(fetchMock.mock.calls[2][1]!.body as string)).not.toHaveProperty("bank_transfer");
+
+    // Midtrans membalas HTTP 200 dengan status_code gagal di body.
+    fetchMock.mockReturnValueOnce(reply({ status_code: "406", status_message: "duplicate order_id" }));
+    await expect(midtrans.createCharge({ ...input, method: "qris" })).rejects.toMatchObject({ statusCode: 502 });
+
+    fetchMock.mockRestore();
     env.MIDTRANS_SERVER_KEY = original;
   });
 

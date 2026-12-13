@@ -26,7 +26,7 @@ const swaggerDocument = {
     { name: "Organizer", description: "Festival, tiket, kuota, dan monitoring penjualan organizer" },
     { name: "Admin", description: "Approval event, manajemen pengguna dan organizer, serta monitoring sistem" },
     { name: "Cart", description: "Keranjang sementara, reservasi tiket, dan checkout" },
-    { name: "Payments", description: "Pembayaran Midtrans Snap dan webhook notifikasi" },
+    { name: "Payments", description: "Pembayaran Midtrans Core API (VA, QRIS, GoPay) dan webhook notifikasi" },
     { name: "Tickets", description: "E-ticket milik buyer beserta QR" },
     { name: "Check-in", description: "Scan dan validasi QR e-ticket" },
     { name: "Seat maps", description: "Denah kursi organizer dan reservasi kursi buyer" },

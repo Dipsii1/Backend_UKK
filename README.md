@@ -72,7 +72,7 @@ SMTP_FROM="Tixo <email@gmail.com>"
 # Reverse proxy (true hanya jika di belakang proxy/load balancer)
 TRUST_PROXY=false
 
-# Midtrans Snap (Sandbox)
+# Midtrans Core API (Sandbox)
 MIDTRANS_SERVER_KEY=SB-Mid-server-xxxxxxxx
 MIDTRANS_IS_PRODUCTION=false
 
@@ -94,7 +94,7 @@ CLOUDINARY_API_SECRET=rahasia
 | `CORS_ORIGIN` | Origin frontend yang diizinkan mengirim cookie |
 | `SMTP_*` | Konfigurasi pengiriman email (`SMTP_SECURE=true` untuk port 465) |
 | `TRUST_PROXY` | Percayai `X-Forwarded-For` dari satu proxy (untuk rate limit per IP) |
-| `MIDTRANS_SERVER_KEY` | Server Key Midtrans (Snap API + verifikasi `signature_key` webhook). Tanpa ini endpoint pembayaran merespons `503` |
+| `MIDTRANS_SERVER_KEY` | Server Key Midtrans (Core API + verifikasi `signature_key` webhook). Tanpa ini endpoint pembayaran merespons `503` |
 | `MIDTRANS_IS_PRODUCTION` | `false` = Sandbox (`app.sandbox.midtrans.com`), `true` = Production |
 | `EXPO_ACCESS_TOKEN` | Opsional. Isi hanya bila *Enhanced Push Security* Expo aktif |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Kredensial Cloudinary untuk berkas verifikasi. Tanpa ini register organizer dan upload berkas event merespons `503` |
@@ -231,11 +231,11 @@ Semua endpoint cart memerlukan JWT dengan role `buyer`. Item keranjang menahan k
 
 | Method | Endpoint | Keterangan |
 |--------|----------|------------|
-| `POST` | `/api/v1/payments/:orderId` | (buyer, pemilik order) Buat transaksi Midtrans Snap dari order `pending`. Tanpa body: `gross_amount` dihitung server dari total order. Mengembalikan `snap_token` dan `redirect_url`; bila transaksi pending sudah ada, token yang sama dikembalikan (`200`) |
-| `POST` | `/api/v1/payments/:orderId/sync` | (buyer, pemilik order) Tanyakan status order `pending` ke Status API Midtrans lalu proses seperti notifikasi (signature + `gross_amount` diverifikasi). Panggil setelah popup Snap ditutup. Mengembalikan `order_status` dan `payment_status` |
+| `POST` | `/api/v1/payments/:orderId` | (buyer, pemilik order) Buat transaksi Midtrans Core API dari order `pending`. Body `{ "method": "bca_va" \| "bni_va" \| "bri_va" \| "permata_va" \| "qris" \| "gopay" }`; `gross_amount` dihitung server dari total order. Mengembalikan `payment_method`, `va_number` (VA), `qr_url` (QRIS/GoPay), `deeplink_url` (GoPay), dan `expired_at` untuk ditampilkan aplikasi sendiri. Bila transaksi pending sudah ada, transaksi yang sama dikembalikan (`200`) walau `method` berbeda |
+| `POST` | `/api/v1/payments/:orderId/sync` | (buyer, pemilik order) Tanyakan status order `pending` ke Status API Midtrans lalu proses seperti notifikasi (signature + `gross_amount` diverifikasi). Panggil setelah buyer menekan "Saya sudah bayar" atau kembali dari aplikasi GoPay. Mengembalikan `order_status` dan `payment_status` |
 | `POST` | `/api/v1/payments/midtrans/webhook` | (publik, dipanggil Midtrans) HTTP notification. Diverifikasi dengan `signature_key` = SHA512(`order_id`+`status_code`+`gross_amount`+ServerKey) dan `gross_amount` harus sama dengan transaksi tersimpan |
 
-Atur **Payment Notification URL** di Dashboard Midtrans Sandbox ke `https://<host>/api/v1/payments/midtrans/webhook`. Saat server lokal (Midtrans tidak bisa memanggil localhost), status tetap tersinkron lewat `POST /payments/:orderId/sync` dan job tiap menit.
+Atur **Payment Notification URL** di Dashboard Midtrans Sandbox ke `https://<host>/api/v1/payments/midtrans/webhook`. Di sandbox, pembayaran VA/QRIS/GoPay disimulasikan lewat `https://simulator.sandbox.midtrans.com`. Saat server lokal (Midtrans tidak bisa memanggil localhost), status tetap tersinkron lewat `POST /payments/:orderId/sync` dan job tiap menit.
 
 Pemetaan status: `settlement` / `capture` (fraud `accept`) → payment `settlement`, order `paid`, e-ticket terbit; `pending` → tetap pending; `deny`/`failure` → payment `failed`, order `cancelled`; `cancel` → payment `cancelled`, order `cancelled`; `expire` → `expired`; `refund` → `refunded` (tiket `issued` dibatalkan). Order batal/kadaluarsa melepas stok dan voucher. Settlement yang datang setelah order kadaluarsa tidak menerbitkan tiket dan dicatat di audit log (`needs_refund`).
 
@@ -387,6 +387,11 @@ Testing memakai Vitest, Supertest, dan `vitest-mock-extended`. Unit test memock 
 `npm run test:coverage` mengukur `src/modules/**/*.{controller,service}.ts` dengan threshold minimal 80% untuk lines, functions, statements, dan branches. Controller diuji lewat route asli (`tests/controllers.test.ts`) dengan service di-mock; aturan bisnis service di `tests/service-rules.test.ts`.
 
 ## 📝 Changelog
+
+### 2026-12-13 — Pembayaran Midtrans Core API (tanpa halaman Snap)
+- `POST /api/v1/payments/:orderId` kini memakai Core API `/v2/charge` dan wajib body `method` (`bca_va`, `bni_va`, `bri_va`, `permata_va`, `qris`, `gopay`). Response berisi `va_number`, `qr_url`, dan `deeplink_url` sehingga aplikasi menampilkan instruksi bayar sendiri tanpa diarahkan ke halaman Midtrans. Expiry transaksi tetap disamakan dengan `expired_at` order lewat `custom_expiry`.
+- Transaksi dianggap sudah dibuat di Midtrans bila `provider_transaction_id` terisi (dipakai sync, job tiap menit, dan masa tenggang pelepasan order).
+- Migrasi `20261213100000_payment_core_api`: hapus kolom `snap_token` dan `redirect_url`, tambah `va_number`, `qr_url`, `deeplink_url` pada `payments`.
 
 ### 2026-12-12 — Perbaikan hasil audit: hapus item keranjang & batas sync
 - `DELETE /cart/items/:ticketTypeId` kini berjalan dalam transaksi `Serializable` dan hanya menghapus hold kursi yang masih milik keranjang, sehingga checkout paralel tidak bisa kehilangan kursinya.

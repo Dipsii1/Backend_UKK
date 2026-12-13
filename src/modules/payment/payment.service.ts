@@ -1,11 +1,11 @@
 import { PaymentRepository } from "./payment.repository.js";
-import { midtrans } from "../../utils/midtrans.js";
+import { midtrans, type PaymentMethod } from "../../utils/midtrans.js";
 import { emitToAll, emitToUser } from "../../lib/socket.js";
 import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../utils/app-error.js";
 import { midtransNotificationSchema } from "./payment.validation.js";
 import type { MidtransNotification, PaymentRules, PaymentStatusValue, PaymentTarget } from "./payment.types.js";
 
-// Snap minimal 20 detik; beri ruang 1 menit agar pembeli sempat membayar sebelum order kadaluarsa.
+// custom_expiry dihitung per menit; beri ruang 1 menit agar pembeli sempat membayar sebelum order kadaluarsa.
 const MIN_PAY_WINDOW_MS = 60_000;
 
 const TRANSITIONS: Partial<Record<PaymentStatusValue, PaymentStatusValue[]>> = {
@@ -68,8 +68,10 @@ const serialize = (payment: Reserved["payment"], order: Reserved["order"]) => ({
   order_number: order.order_number,
   gross_amount: Number(payment.gross_amount),
   status: payment.status,
-  snap_token: payment.snap_token,
-  redirect_url: payment.redirect_url,
+  payment_method: payment.payment_method,
+  va_number: payment.va_number,
+  qr_url: payment.qr_url,
+  deeplink_url: payment.deeplink_url,
   expired_at: order.expired_at,
 });
 
@@ -82,25 +84,27 @@ const serializeStatus = (order: { order_number: string; status: string; payments
 export class PaymentService {
   constructor(
     private readonly paymentRepo: PaymentRepository = new PaymentRepository(paymentRules),
-    private readonly gateway: Pick<typeof midtrans, "createSnapTransaction" | "isValidSignature" | "getStatus"> = midtrans,
+    private readonly gateway: Pick<typeof midtrans, "createCharge" | "isValidSignature" | "getStatus"> = midtrans,
   ) {}
 
-  async createTransaction(userId: bigint, orderId: bigint) {
+  async createTransaction(userId: bigint, orderId: bigint, method: PaymentMethod) {
     const result = await this.paymentRepo.reserve(orderId, userId);
     if (result.reason === "not_found") throw new NotFoundError("Order tidak ditemukan");
     if (result.reason === "not_payable") throw new ConflictError("Order tidak dapat dibayar atau sudah kadaluarsa");
 
     const { order, payment, now } = result;
     if (result.reason === "exists") {
-      if (!payment.snap_token) throw new ConflictError("Transaksi pembayaran sedang diproses");
+      // Order Midtrans hanya bisa di-charge sekali, jadi transaksi pending yang ada dikembalikan walau metode berbeda.
+      if (!payment.provider_transaction_id) throw new ConflictError("Transaksi pembayaran sedang diproses");
       return { created: false, data: serialize(payment, order) };
     }
 
-    let snap;
+    let charge;
     try {
-      snap = await this.gateway.createSnapTransaction({
+      charge = await this.gateway.createCharge({
         orderId: order.order_number,
         grossAmount: Number(payment.gross_amount),
+        method,
         expiresAt: order.expired_at!,
         now,
       });
@@ -110,7 +114,7 @@ export class PaymentService {
       throw error;
     }
 
-    const saved = await this.paymentRepo.saveSnap(payment.id, snap);
+    const saved = await this.paymentRepo.saveCharge(payment.id, method, charge);
     return { created: true, data: serialize(saved, order) };
   }
 
@@ -158,17 +162,17 @@ export class PaymentService {
     await this.handleNotification(parsed.data);
   }
 
-  // Dipanggil client setelah popup Snap ditutup, agar status tetap benar walau HTTP notification tidak sampai.
+  // Dipanggil client setelah buyer selesai membayar, agar status tetap benar walau HTTP notification tidak sampai.
   async syncTransaction(userId: bigint, orderId: bigint) {
     const order = await this.paymentRepo.findOwnedOrder(orderId, userId);
     if (!order) throw new NotFoundError("Order tidak ditemukan");
-    if (order.status !== "pending" || !order.payments[0]?.snap_token) return serializeStatus(order);
+    if (order.status !== "pending" || !order.payments[0]?.provider_transaction_id) return serializeStatus(order);
 
     await this.syncFromGateway(order.order_number);
     return serializeStatus((await this.paymentRepo.findOwnedOrder(orderId, userId))!);
   }
 
-  // Job berkala: cek ke Midtrans order pending yang punya transaksi Snap, paling dekat kadaluarsa lebih dulu.
+  // Job berkala: cek ke Midtrans order pending yang punya transaksi Midtrans, paling dekat kadaluarsa lebih dulu.
   async syncPendingPayments() {
     for (const orderNumber of await this.paymentRepo.findOrdersToSync()) {
       await this.syncFromGateway(orderNumber).catch((error) => console.error(`Gagal sinkron pembayaran ${orderNumber}:`, error));
