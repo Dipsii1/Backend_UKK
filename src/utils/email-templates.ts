@@ -1,4 +1,4 @@
-export function verifyEmailTemplate(link: string): string {
+export function verifyEmailTemplate(link: string, appLink = link): string {
   return `
 <!DOCTYPE html>
 <html lang="id">
@@ -11,8 +11,9 @@ export function verifyEmailTemplate(link: string): string {
     <h2 style="color: #333; margin-top: 0;">Selamat datang di Tixo!</h2>
     <p>Terima kasih telah mendaftar. Klik tombol di bawah untuk memverifikasi alamat email Anda dan mengaktifkan akun Tixo.</p>
     <p style="text-align: center;">
-      <a href="${link}" style="background: #007bff; color: white; padding: 12px 24px; text-decoration: none; border-radius: 4px; display: inline-block;">Verifikasi Email</a>
+      <a href="${appLink}" style="background: #007bff; color: white; padding: 12px 24px; text-decoration: none; border-radius: 4px; display: inline-block;">Verifikasi Email di Tixo</a>
     </p>
+    <p>Jika aplikasi tidak terbuka, <a href="${link}">verifikasi lewat browser</a>.</p>
     <p>Link ini akan kadaluarsa dalam 1 jam.</p>
     <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;">
     <p style="font-size: 12px; color: #888;">Jika Anda tidak membuat akun Tixo, abaikan email ini.</p>

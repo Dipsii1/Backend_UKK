@@ -53,7 +53,10 @@ export class AuthService {
       await sendMail({
         to: email,
         subject: "Verifikasi Email Tixo",
-        html: verifyEmailTemplate(`${env.CLIENT_URL}/auth/verify-email?token=${token}`),
+        html: verifyEmailTemplate(
+          `${env.CLIENT_URL}/auth/verify-email?token=${token}`,
+          `tixo://verify-email?token=${token}`,
+        ),
       });
     } catch {
       // diabaikan, lihat komentar di atas

@@ -388,6 +388,9 @@ Testing memakai Vitest, Supertest, dan `vitest-mock-extended`. Unit test memock 
 
 ## 📝 Changelog
 
+### 2026-12-17 — Verifikasi email melalui aplikasi
+- Email verifikasi menyediakan tautan `tixo://verify-email?token=...` untuk membuka aplikasi mobile; tautan web tetap tersedia sebagai fallback.
+
 ### 2026-12-17 — Sinkronisasi pembayaran setelah order kedaluwarsa
 - Job dan endpoint sinkronisasi tetap mengecek transaksi Midtrans berstatus `pending` meski order sudah `expired`, agar status akhir pembayaran tetap terdeteksi.
 
