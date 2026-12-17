@@ -68,10 +68,10 @@ export class PaymentRepository {
     });
   }
 
-  // shortcut: maksimal 50 order per menit dicek ke Midtrans; naikkan atau paralelkan bila order pending lebih banyak.
+  // Maksimal 50 order pending/kedaluwarsa per menit dicek ke Midtrans.
   async findOrdersToSync() {
     const orders = await prisma.orders.findMany({
-      where: { status: "pending", payments: { some: { status: "pending", provider_transaction_id: { not: null } } } },
+      where: { status: { in: ["pending", "expired"] }, payments: { some: { status: "pending", provider_transaction_id: { not: null } } } },
       orderBy: { expired_at: "asc" },
       take: 50,
       select: { order_number: true },

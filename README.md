@@ -388,6 +388,9 @@ Testing memakai Vitest, Supertest, dan `vitest-mock-extended`. Unit test memock 
 
 ## 📝 Changelog
 
+### 2026-12-17 — Sinkronisasi pembayaran setelah order kedaluwarsa
+- Job dan endpoint sinkronisasi tetap mengecek transaksi Midtrans berstatus `pending` meski order sudah `expired`, agar status akhir pembayaran tetap terdeteksi.
+
 ### 2026-12-13 — Pembayaran Midtrans Core API (tanpa halaman Snap)
 - `POST /api/v1/payments/:orderId` kini memakai Core API `/v2/charge` dan wajib body `method` (`bca_va`, `bni_va`, `bri_va`, `permata_va`, `qris`, `gopay`). Response berisi `va_number`, `qr_url`, dan `deeplink_url` sehingga aplikasi menampilkan instruksi bayar sendiri tanpa diarahkan ke halaman Midtrans. Expiry transaksi tetap disamakan dengan `expired_at` order lewat `custom_expiry`.
 - Transaksi dianggap sudah dibuat di Midtrans bila `provider_transaction_id` terisi (dipakai sync, job tiap menit, dan masa tenggang pelepasan order).

@@ -166,13 +166,13 @@ export class PaymentService {
   async syncTransaction(userId: bigint, orderId: bigint) {
     const order = await this.paymentRepo.findOwnedOrder(orderId, userId);
     if (!order) throw new NotFoundError("Order tidak ditemukan");
-    if (order.status !== "pending" || !order.payments[0]?.provider_transaction_id) return serializeStatus(order);
+    if (!["pending", "expired"].includes(order.status) || !order.payments[0]?.provider_transaction_id) return serializeStatus(order);
 
     await this.syncFromGateway(order.order_number);
     return serializeStatus((await this.paymentRepo.findOwnedOrder(orderId, userId))!);
   }
 
-  // Job berkala: cek ke Midtrans order pending yang punya transaksi Midtrans, paling dekat kadaluarsa lebih dulu.
+  // Job berkala: cek ke Midtrans order pending/kedaluwarsa dengan transaksi yang belum final.
   async syncPendingPayments() {
     for (const orderNumber of await this.paymentRepo.findOrdersToSync()) {
       await this.syncFromGateway(orderNumber).catch((error) => console.error(`Gagal sinkron pembayaran ${orderNumber}:`, error));
