@@ -1,18 +1,22 @@
 import { documentStorage } from "../../utils/document-storage.js";
 import { prisma } from "../../lib/prisma.js";
 import type { Prisma } from "../../generated/prisma/client.js";
-import type { EventQuery, EventListResult, EventDetail } from "./event.types.js";
+import type { EventQuery, EventListResult, EventDetail, EventFilterOptions } from "./event.types.js";
 import { formatRupiah, toNumber } from "../../utils/currency.js";
 
 export class EventRepository {
   async findAll(params: EventQuery): Promise<EventListResult> {
-    const { page, limit, search, location, date, category, min_price, max_price } = params;
+    const { page, limit, search, location, date, category, min_price, max_price, upcoming } = params;
     const skip = (page - 1) * limit;
 
     const where: Prisma.eventsWhereInput = {
       status: "published",
       is_published: true,
     };
+
+    // ?upcoming=true menyembunyikan acara yang jam mulainya sudah lewat.
+    // Dipasang di AND supaya tidak menimpa filter ?date= pada field start_at yang sama.
+    if (upcoming) where.AND = [{ start_at: { gte: new Date() } }];
 
     if (search) {
       where.OR = [
@@ -128,6 +132,28 @@ export class EventRepository {
       limit,
       totalPages: Math.ceil(total / limit),
     };
+  }
+
+  async findFilterOptions(): Promise<EventFilterOptions> {
+    const visibleEvents: Prisma.eventsWhereInput = {
+      status: "published",
+      is_published: true,
+      start_at: { gte: new Date() },
+    };
+    const [categories, cities] = await Promise.all([
+      prisma.event_categories.findMany({
+        where: { events: { some: visibleEvents } },
+        select: { id: true, public_id: true, name: true, slug: true },
+        orderBy: { name: "asc" },
+      }),
+      prisma.cities.findMany({
+        where: { venues: { some: { events: { some: visibleEvents } } } },
+        select: { name: true },
+        distinct: ["name"],
+        orderBy: { name: "asc" },
+      }),
+    ]);
+    return { categories, cities: cities.map(({ name }) => name) };
   }
 
   async findById(id: bigint): Promise<EventDetail | null> {

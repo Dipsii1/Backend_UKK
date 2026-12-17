@@ -4,6 +4,7 @@ import { emitToAll, emitToUser } from "../../lib/socket.js";
 import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../utils/app-error.js";
 import { midtransNotificationSchema } from "./payment.validation.js";
 import type { MidtransNotification, PaymentRules, PaymentStatusValue, PaymentTarget } from "./payment.types.js";
+import type { NotificationService } from "../notification/notification.service.js";
 
 // custom_expiry dihitung per menit; beri ruang 1 menit agar pembeli sempat membayar sebelum order kadaluarsa.
 const MIN_PAY_WINDOW_MS = 60_000;
@@ -85,7 +86,18 @@ export class PaymentService {
   constructor(
     private readonly paymentRepo: PaymentRepository = new PaymentRepository(paymentRules),
     private readonly gateway: Pick<typeof midtrans, "createCharge" | "isValidSignature" | "getStatus"> = midtrans,
+    private readonly notificationService?: NotificationService,
   ) {}
+
+  private async notifyOrderStatus(userId: bigint, orderId: bigint, orderNumber: string, target: PaymentTarget, lateSettlement = false) {
+    if (!this.notificationService || target.order === "pending") return;
+    try {
+      await this.notificationService.dispatchOrderStatus(userId, orderId, orderNumber, target.order, lateSettlement);
+    } catch (error) {
+      // Notifikasi gagal tidak boleh membuat Midtrans mengulang transisi pembayaran yang sudah tersimpan.
+      console.error("Gagal mengirim notifikasi status pesanan:", error instanceof Error ? error.message : String(error));
+    }
+  }
 
   async createTransaction(userId: bigint, orderId: bigint, method: PaymentMethod) {
     const result = await this.paymentRepo.reserve(orderId, userId);
@@ -147,6 +159,9 @@ export class PaymentService {
         for (const seat of seats) byMap.set(seat.seat.seat_map_id, [...(byMap.get(seat.seat.seat_map_id) ?? []), seat]);
         for (const [seatMapId, items] of byMap) emitToAll("seat:status-changed", { seat_map_id: seatMapId, seats: items.map((seat) => ({ id: seat.seat_id, status: seat.seat.status })) });
       }
+    }
+    if (target && (result === "applied" || result === "late_settlement")) {
+      await this.notifyOrderStatus(payment.order.user_id, payment.order_id, order_id, target, result === "late_settlement");
     }
     return { result };
   }

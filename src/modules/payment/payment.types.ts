@@ -1,10 +1,13 @@
 import type { z } from "zod";
+import type { OrderNotificationStatus } from "../notification/notification.types.js";
 import type { midtransNotificationSchema } from "./payment.validation.js";
 
 export type MidtransNotification = z.output<typeof midtransNotificationSchema>;
 
 export type PaymentStatusValue = "pending" | "settlement" | "expired" | "failed" | "cancelled" | "refunded";
 export type OrderStatusValue = "pending" | "paid" | "expired" | "cancelled" | "refunded";
+
+export type NotifiableOrderStatus = Exclude<OrderNotificationStatus, "created">;
 
 export type PaymentTarget = {
   payment: PaymentStatusValue;

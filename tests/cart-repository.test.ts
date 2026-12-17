@@ -41,7 +41,7 @@ describe("CartRepository.upsertItem quota guard", () => {
   it("rejects a reservation when sold + other carts' locks + quantity exceed the quota", async () => {
     arrange(8, 2);
 
-    await expect(new CartRepository(cartRules).upsertItem(1n, 5n, 1)).resolves.toEqual({ reason: "sold_out" });
+    await expect(new CartRepository(cartRules).upsertItem(1n, 5n, 1)).resolves.toEqual({ reason: "sold_out", expiredOrders: [] });
     expect(prismaMock.ticket_locks.aggregate).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ NOT: { cart_id: 1n } }) }));
     expect(prismaMock.ticket_locks.upsert).not.toHaveBeenCalled();
   });
@@ -50,7 +50,7 @@ describe("CartRepository.upsertItem quota guard", () => {
     arrange(0, 0);
     prismaMock.seats.count.mockResolvedValue(3 as never);
 
-    await expect(new CartRepository(cartRules).upsertItem(1n, 5n, 1)).resolves.toEqual({ reason: "seated" });
+    await expect(new CartRepository(cartRules).upsertItem(1n, 5n, 1)).resolves.toEqual({ reason: "seated", expiredOrders: [] });
     expect(prismaMock.cart_items.upsert).not.toHaveBeenCalled();
     prismaMock.seats.count.mockResolvedValue(0 as never);
   });
@@ -75,7 +75,7 @@ describe("CartRepository.checkout", () => {
       seatReservations: [],
     } as never);
     prismaMock.ticket_types.findUnique.mockResolvedValue(ticket(sold) as never);
-    prismaMock.orders.create.mockResolvedValue({ id: 9n, status: "pending" } as never);
+    prismaMock.orders.create.mockResolvedValue({ id: 9n, order_number: "ORD-9", status: "pending" } as never);
   };
 
   it("creates the order, increments sold, and clears the cart", async () => {
@@ -87,12 +87,22 @@ describe("CartRepository.checkout", () => {
     expect(prismaMock.ticket_types.update).toHaveBeenCalledWith({ where: { id: 5n }, data: { sold: { increment: 2 } } });
     expect(prismaMock.cart_items.deleteMany).toHaveBeenCalledWith({ where: { cart_id: 1n } });
     expect(prismaMock.ticket_locks.deleteMany).toHaveBeenCalledWith({ where: { cart_id: 1n } });
+    expect(prismaMock.notifications.create).toHaveBeenCalledWith({
+      data: {
+        user_id: 1n,
+        title: "Pesanan dibuat",
+        message: "Pesanan ORD-9 menunggu pembayaran. Selesaikan pembayaran sebelum batas waktunya.",
+        type: "order",
+        reference_type: "order",
+        reference_id: 9n,
+      },
+    });
   });
 
   it("refuses to oversell when stock was taken after the reservation", async () => {
     arrangeCart(9);
 
-    await expect(new CartRepository(cartRules).checkout(1n)).resolves.toEqual({ reason: "unavailable" });
+    await expect(new CartRepository(cartRules).checkout(1n)).resolves.toEqual({ reason: "unavailable", expiredOrders: [] });
     expect(prismaMock.orders.create).not.toHaveBeenCalled();
     expect(prismaMock.ticket_types.update).not.toHaveBeenCalled();
   });
@@ -106,7 +116,7 @@ describe("CartRepository.checkout", () => {
       seatReservations: [],
     } as never);
 
-    await expect(new CartRepository(cartRules).checkout(1n)).resolves.toEqual({ reason: "lock_expired" });
+    await expect(new CartRepository(cartRules).checkout(1n)).resolves.toEqual({ reason: "lock_expired", expiredOrders: [] });
     expect(prismaMock.orders.create).not.toHaveBeenCalled();
   });
 });

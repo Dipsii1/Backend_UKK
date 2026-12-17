@@ -14,6 +14,11 @@ export class EventController {
     sendSuccess(res, data, "Daftar event berhasil diambil");
   });
 
+  static getFilters = asyncHandler(async (_req: Request, res: Response) => {
+    const data = await eventService.getFilterOptions();
+    sendSuccess(res, data, "Pilihan filter event berhasil diambil");
+  });
+
   static getById = asyncHandler(async (req: Request, res: Response) => {
     const id = BigInt(req.params.id as string);
     const event = await eventService.getEventById(id);

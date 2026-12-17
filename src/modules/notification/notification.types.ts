@@ -10,3 +10,5 @@ export type BroadcastInput = {
 export type PushTokenInput = {
   token: string;
 };
+
+export type OrderNotificationStatus = "created" | "paid" | "expired" | "cancelled" | "refunded";

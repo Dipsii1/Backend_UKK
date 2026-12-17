@@ -32,7 +32,7 @@ describe("E-ticket issuance on payment notification", () => {
       { id: 12n, ticket_type_id: 6n, quantity: 1 },
     ] as never);
     prismaMock.payments.findUniqueOrThrow.mockResolvedValue({ id: 3n, status: paymentStatus, provider_transaction_id: null, payment_method: null } as never);
-    prismaMock.orders.findUniqueOrThrow.mockResolvedValue({ id: 9n, user_id: 1n, status: orderStatus } as never);
+    prismaMock.orders.findUniqueOrThrow.mockResolvedValue({ id: 9n, user_id: 1n, order_number: "ORD-9", status: orderStatus } as never);
     prismaMock.seat_reservations.findMany.mockResolvedValue([] as never);
   };
 
@@ -55,6 +55,16 @@ describe("E-ticket issuance on payment notification", () => {
     expect(new Set(data.map((ticket) => ticket.ticket_code)).size).toBe(3);
     expect(new Set(data.map((ticket) => ticket.qr_token)).size).toBe(3);
     expect(data.every((ticket) => ticket.qr_token.length >= 43)).toBe(true);
+    expect(prismaMock.notifications.create).toHaveBeenCalledWith({
+      data: {
+        user_id: 1n,
+        title: "Pembayaran berhasil",
+        message: "Pembayaran pesanan ORD-9 berhasil. E-tiketmu sudah terbit.",
+        type: "payment",
+        reference_type: "order",
+        reference_id: 9n,
+      },
+    });
   });
 
   it("does not issue tickets again when the same settlement webhook is replayed", async () => {
@@ -63,6 +73,7 @@ describe("E-ticket issuance on payment notification", () => {
 
     await expect(repository.applyNotification(payment, settlement, { payment: "settlement", order: "paid" })).resolves.toBe("unchanged");
     expect(prismaMock.tickets.createMany).not.toHaveBeenCalled();
+    expect(prismaMock.notifications.create).not.toHaveBeenCalled();
     expect(prismaMock.payment_logs.create).toHaveBeenCalled();
   });
 

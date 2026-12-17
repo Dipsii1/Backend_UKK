@@ -30,6 +30,8 @@ import { SeatMapRepository } from "./modules/seat-map/seat-map.repository.js";
 import { SeatMapService } from "./modules/seat-map/seat-map.service.js";
 import { PaymentRepository } from "./modules/payment/payment.repository.js";
 import { PaymentService, paymentRules } from "./modules/payment/payment.service.js";
+import { NotificationRepository } from "./modules/notification/notification.repository.js";
+import { NotificationService } from "./modules/notification/notification.service.js";
 
 const app = express();
 
@@ -78,9 +80,10 @@ if (isEntryPoint) {
     initSocket(server);
 
     // shortcut: interval per proses, cukup untuk satu instance; pindah ke satu worker/cron bila server di-scale horizontal.
-    const cartService = new CartService(new CartRepository(cartRules));
+    const notificationService = new NotificationService(new NotificationRepository());
+    const cartService = new CartService(new CartRepository(cartRules), notificationService);
     const seatMapService = new SeatMapService(new SeatMapRepository(cartRules));
-    const paymentService = new PaymentService(new PaymentRepository(paymentRules));
+    const paymentService = new PaymentService(new PaymentRepository(paymentRules), undefined, notificationService);
     // Sinkron Midtrans bisa lama saat Midtrans lambat; putaran baru dilewati selama putaran sebelumnya belum selesai.
     // Pelepasan order tidak menunggu sinkron: order bertransaksi Midtrans baru dilepas 5 menit setelah kadaluarsa.
     let syncing = false;

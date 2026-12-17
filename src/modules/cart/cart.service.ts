@@ -2,6 +2,9 @@ import { CartRepository } from "./cart.repository.js";
 import { ConflictError, NotFoundError } from "../../utils/app-error.js";
 import { formatRupiah } from "../../utils/currency.js";
 import type { CartItemInput, CartRules, CheckoutInput } from "./cart.types.js";
+import type { NotificationService } from "../notification/notification.service.js";
+
+type ExpiredOrderNotification = { userId: bigint; orderId: bigint; orderNumber: string };
 
 const SERVICE_FEE = 2500;
 
@@ -88,10 +91,24 @@ const serializeCart = (cart: Awaited<ReturnType<CartRepository["getCart"]>>) => 
 };
 
 export class CartService {
-  constructor(private readonly cartRepo: CartRepository = new CartRepository(cartRules)) {}
+  constructor(
+    private readonly cartRepo: CartRepository = new CartRepository(cartRules),
+    private readonly notificationService?: NotificationService,
+  ) {}
+
+  private async dispatchExpiredOrders(orders: ExpiredOrderNotification[] = []) {
+    if (!this.notificationService) return;
+    for (const order of orders) {
+      try {
+        await this.notificationService.dispatchOrderStatus(order.userId, order.orderId, order.orderNumber, "expired");
+      } catch (error) {
+        console.error("Gagal mengirim notifikasi order kedaluwarsa:", error instanceof Error ? error.message : String(error));
+      }
+    }
+  }
 
   async expireStaleOrders() {
-    await this.cartRepo.expireStaleOrders();
+    await this.dispatchExpiredOrders(await this.cartRepo.expireStaleOrders());
   }
 
   async getCart(userId: bigint) {
@@ -100,6 +117,7 @@ export class CartService {
 
   async setItem(userId: bigint, input: CartItemInput) {
     const result = await this.cartRepo.upsertItem(userId, input.ticket_type_id, input.quantity);
+    await this.dispatchExpiredOrders(result.expiredOrders);
     if (result.reason === "not_found") throw new NotFoundError("Tipe tiket tidak ditemukan");
     if (result.reason === "unavailable") throw new ConflictError("Tiket tidak tersedia untuk dijual");
     if (result.reason === "seated") throw new ConflictError("Tiket ini memakai kursi, pilih kursinya di denah");
@@ -119,6 +137,7 @@ export class CartService {
 
   async checkout(userId: bigint, input: CheckoutInput) {
     const result = await this.cartRepo.checkout(userId, input.voucher_code);
+    await this.dispatchExpiredOrders(result.expiredOrders);
     if (result.reason === "empty") throw new ConflictError("Keranjang kosong");
     if (result.reason === "lock_expired") {
       throw new ConflictError("Reservasi tiket telah berakhir, perbarui keranjang Anda");
@@ -127,6 +146,13 @@ export class CartService {
     if (result.reason === "invalid_voucher") throw new ConflictError("Voucher tidak valid atau tidak dapat digunakan");
     if (result.reason === "max_purchase") {
       throw new ConflictError(`Maksimal pembelian tiket ini adalah ${result.maxPurchase}`);
+    }
+    if (this.notificationService) {
+      try {
+        await this.notificationService.dispatchOrderCreated(userId, result.order.id, result.order.order_number);
+      } catch (error) {
+        console.error("Gagal mengirim notifikasi order baru:", error instanceof Error ? error.message : String(error));
+      }
     }
     return result.order;
   }

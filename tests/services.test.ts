@@ -170,6 +170,16 @@ describe("CartService", () => {
     await expect(service.setItem(1n, { ticket_type_id: 2n, quantity: 1 })).rejects.toBeInstanceOf(ConflictError);
   });
 
+  it("dispatches expiry notifications while refreshing a cart item", async () => {
+    const expiredOrders = [{ userId: 2n, orderId: 10n, orderNumber: "ORD-10" }];
+    const repository = { upsertItem: vi.fn().mockResolvedValue({ reason: "sold_out", expiredOrders }) };
+    const notifications = { dispatchOrderCreated: vi.fn(), dispatchOrderStatus: vi.fn().mockResolvedValue(undefined) };
+    const service = new CartService(repository as never, notifications as never);
+
+    await expect(service.setItem(1n, { ticket_type_id: 2n, quantity: 1 })).rejects.toBeInstanceOf(ConflictError);
+    expect(notifications.dispatchOrderStatus).toHaveBeenCalledWith(2n, 10n, "ORD-10", "expired");
+  });
+
   it("formats cart prices as Rupiah", async () => {
     const repository = { getCart: vi.fn().mockResolvedValue({ id: 1n, public_id: "c1", locks: [], items: [{ id: 2n, ticket_type_id: 3n, quantity: 2, unit_price: "150000.00", subtotal: "300000.00", ticketType: { id: 3n, name: "VIP", event: {} } }] }) };
     const cart = await new CartService(repository as never).getCart(1n);
@@ -193,12 +203,25 @@ describe("CartService", () => {
   });
 
   it("returns the created order after an atomic checkout", async () => {
-    const order = { id: 9n, total: 116550 };
+    const order = { id: 9n, order_number: "ORD-9", total: 116550 };
     const repository = { checkout: vi.fn().mockResolvedValue({ reason: "ok", order }) };
-    const service = new CartService(repository as never);
+    const notifications = { dispatchOrderCreated: vi.fn(), dispatchOrderStatus: vi.fn() };
+    const service = new CartService(repository as never, notifications as never);
 
     await expect(service.checkout(1n, { voucher_code: "HEMAT10" })).resolves.toEqual(order);
     expect(repository.checkout).toHaveBeenCalledWith(1n, "HEMAT10");
+    expect(notifications.dispatchOrderCreated).toHaveBeenCalledWith(1n, 9n, "ORD-9");
+  });
+
+  it("dispatches local expiry notifications even when a checkout then fails", async () => {
+    const expiredOrders = [{ userId: 2n, orderId: 10n, orderNumber: "ORD-10" }];
+    const repository = { checkout: vi.fn().mockResolvedValue({ reason: "empty", expiredOrders }) };
+    const notifications = { dispatchOrderCreated: vi.fn(), dispatchOrderStatus: vi.fn().mockResolvedValue(undefined) };
+    const service = new CartService(repository as never, notifications as never);
+
+    await expect(service.checkout(1n, {})).rejects.toBeInstanceOf(ConflictError);
+    expect(notifications.dispatchOrderStatus).toHaveBeenCalledWith(2n, 10n, "ORD-10", "expired");
+    expect(notifications.dispatchOrderCreated).not.toHaveBeenCalled();
   });
 });
 
@@ -737,6 +760,19 @@ describe("PaymentService", () => {
 
     await expect(service.handleNotification(notification)).resolves.toEqual({ result: "applied" });
     expect(repository.applyNotification).toHaveBeenCalledWith(pendingPayment, notification, { payment: "settlement", order: "paid" });
+  });
+
+  it("dispatches buyer notification data after the payment state transaction commits", async () => {
+    const repository = {
+      findByOrderNumber: vi.fn().mockResolvedValue(pendingPayment),
+      applyNotification: vi.fn().mockResolvedValue("applied"),
+      findSeatIdsByOrder: vi.fn().mockResolvedValue([]),
+    };
+    const notifications = { dispatchOrderStatus: vi.fn().mockResolvedValue(undefined) };
+    const service = new PaymentService(repository as never, gateway(), notifications as never);
+
+    await expect(service.handleNotification(notification)).resolves.toEqual({ result: "applied" });
+    expect(notifications.dispatchOrderStatus).toHaveBeenCalledWith(1n, 9n, "ORD-9", "paid", false);
   });
 
   it("syncs a pending Snap order from the Midtrans Status API through the verified notification path", async () => {

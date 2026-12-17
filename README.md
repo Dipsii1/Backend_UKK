@@ -20,6 +20,7 @@
 - [Instalasi](#-instalasi)
 - [Konfigurasi Environment](#-konfigurasi-environment)
 - [Menjalankan](#-menjalankan)
+- [Deploy Docker](#-deploy-docker)
 - [Database](#-database)
 - [Arsitektur](#-arsitektur)
 - [Dokumentasi API](#-dokumentasi-api)
@@ -107,6 +108,24 @@ CLOUDINARY_API_SECRET=rahasia
 | `npm run build` | Kompilasi TypeScript ke `dist/` |
 | `npm start` | Jalankan hasil build |
 
+## 🐳 Deploy Docker
+
+Image dibangun multi-stage (`Dockerfile`) dan dijalankan lewat Docker Compose. Migration diterapkan otomatis saat container start (`prisma migrate deploy`, idempoten).
+
+| Perintah | Fungsi |
+|----------|--------|
+| `docker compose up -d --build` | Build image dan jalankan container |
+| `docker compose logs -f` | Lihat log container |
+| `docker compose down` | Hentikan container |
+| `docker compose run --rm api npx prisma migrate status` | Cek status migration dari dalam container |
+
+Catatan:
+
+- Port host mengikuti `PORT` di `.env` (default `5000`): `http://localhost:5000/api/v1` (Swagger: `/api-docs`).
+- Container berjalan sebagai `NODE_ENV=production` dan user non-root; health check Docker memakai `GET /api/v1/health` yang mengecek koneksi database.
+- Docker membaca nilai `.env` secara harfiah (tanpa pelepasan kutip), jadi **jangan pakai tanda kutip** pada nilai apa pun: `DATABASE_URL=postgresql://...`, bukan `DATABASE_URL="postgresql://..."`.
+- Di belakang reverse proxy, set `TRUST_PROXY=true` dan sesuaikan `CORS_ORIGIN`/`CLIENT_URL` dengan alamat publik frontend.
+
 ## 🗄️ Database
 
 | Perintah | Fungsi |
@@ -193,6 +212,7 @@ Postman Collection seluruh endpoint tersedia di [`postman/UKK_2026.postman_colle
 | Method | Path | Akses | Keterangan |
 |:------:|------|:-----:|------------|
 | `GET` | `/api/v1/events` | Publik | Daftar event dengan pagination & filter (lokasi, tanggal, kategori, harga) |
+| `GET` | `/api/v1/events/filters` | Publik | Daftar kota dan kategori yang memiliki event mendatang |
 | `GET` | `/api/v1/events/:id` | Publik | Detail event & daftar jenis tiket (kecuali `inactive`) |
 
 ### Organizer
@@ -387,6 +407,25 @@ Testing memakai Vitest, Supertest, dan `vitest-mock-extended`. Unit test memock 
 `npm run test:coverage` mengukur `src/modules/**/*.{controller,service}.ts` dengan threshold minimal 80% untuk lines, functions, statements, dan branches. Controller diuji lewat route asli (`tests/controllers.test.ts`) dengan service di-mock; aturan bisnis service di `tests/service-rules.test.ts`.
 
 ## 📝 Changelog
+
+### 2026-12-18 — Sembunyikan acara yang sudah dimulai
+- `GET /api/v1/events?upcoming=true` dan `GET /api/v1/events/filters` kini memakai `start_at` (waktu mulai acara), bukan `end_at`: event hilang dari daftar begitu jam mulainya lewat, termasuk acara yang sedang berlangsung.
+- Filter `?upcoming=` dipasang lewat `AND` agar tidak saling menimpa dengan `?date=` pada field `start_at`.
+
+### 2026-12-18 — Deploy Docker
+- Tambah `Dockerfile` multi-stage (build TypeScript + Prisma Client, runtime Alpine non-root) dan `docker-compose.yml`; migration diterapkan otomatis saat container start via `prisma migrate deploy`.
+- Tambah `.dockerignore` agar `.env`, `node_modules`, `dist`, dan hasil generate tidak masuk build context.
+- Prisma Client hasil generate (`src/generated/prisma`) disalin ke `dist/generated/prisma` saat build karena runtime dijalankan dari `dist/`.
+- Catatan konfigurasi: nilai `.env` tidak boleh berkutip karena Docker membacanya harfiah; `DATABASE_URL` dan `SMTP_FROM` tidak lagi dikutip.
+
+### 2026-12-17 — Filter event mendatang
+- Tambah `GET /api/v1/events/filters` untuk mengambil kategori dan kota berdasarkan event published yang belum selesai.
+- `GET /api/v1/events?upcoming=true` membatasi hasil event ke yang belum selesai agar filter kota/kategori di mobile tidak terpotong oleh pagination.
+
+### 2026-12-17 — Notifikasi status pesanan
+- Checkout kini menyimpan notifikasi pesanan baru dalam transaksi pembuatan order. Pelepasan order yang kedaluwarsa secara lokal juga menyimpan notifikasi dalam transaksi yang sama.
+- Perubahan pembayaran menjadi berhasil, kedaluwarsa, dibatalkan, atau dikembalikan menyimpan notifikasi buyer dalam transaksi yang sama dengan perubahan status pesanan.
+- Notifikasi membawa referensi order; realtime dan Expo push mengirim referensi tersebut agar aplikasi membuka detail pesanan saat notifikasi ditekan.
 
 ### 2026-12-17 — Verifikasi email melalui aplikasi
 - Email verifikasi menyediakan tautan `tixo://verify-email?token=...` untuk membuka aplikasi mobile; tautan web tetap tersedia sebagai fallback.
@@ -637,7 +676,8 @@ Testing memakai Vitest, Supertest, dan `vitest-mock-extended`. Unit test memock 
 ### 2026-11-08 — Event list & detail endpoints
 
 - Menambahkan modul `event` mengikuti pola berlapis: `Route → Controller → Service → Repository → Prisma`.
-- `GET /api/v1/events`: daftar event dengan pagination (`page`, `limit` maks 100) dan filter opsional (`search`, `location`, `date`, `category`, `min_price`, `max_price`).
+- `GET /api/v1/events`: daftar event dengan pagination (`page`, `limit` maks 100) dan filter opsional (`search`, `location`, `date`, `category`, `min_price`, `max_price`, `upcoming`).
+- `GET /api/v1/events/filters`: kategori dan kota yang tersedia dari event published yang belum dimulai.
 - `GET /api/v1/events/:id`: detail event beserta daftar jenis tiket yang aktif.
 - File baru: `types/event.ts`, `repositories/event.repository.ts`, `services/event.service.ts`, `controllers/event.controller.ts`, `routes/event.route.ts`, `validations/event.validation.ts`, `config/swagger/event.paths.ts`.
 - Route didaftarkan di `src/index.ts` (`/api/v1/events`) dan Swagger tag `Events` ditambahkan di `src/config/swagger.ts`.

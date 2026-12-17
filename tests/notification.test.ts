@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NotificationService } from "../src/modules/notification/notification.service.js";
 import { NotFoundError } from "../src/utils/app-error.js";
 import { sendExpoPush } from "../src/utils/expo-push.js";
-import { emitToAll, emitToRole } from "../src/lib/socket.js";
+import { emitToAll, emitToRole, emitToUser } from "../src/lib/socket.js";
 
 vi.mock("../src/lib/socket.js", () => ({ emitToAll: vi.fn(), emitToRole: vi.fn(), emitToUser: vi.fn() }));
 
@@ -62,6 +62,25 @@ describe("NotificationService", () => {
 
     expect(emitToAll).toHaveBeenCalledWith("notification:new", expect.objectContaining({ title: "Maintenance" }));
     expect(repository.deletePushTokens).not.toHaveBeenCalled();
+  });
+
+  it("sends order notification references over realtime and push", async () => {
+    const fetchSpy = mockFetch([{ status: "ok" }]);
+    const repository = repo();
+    const service = new NotificationService(repository as never);
+
+    await service.dispatchOrderStatus(7n, 12n, "ORD-12", "paid");
+
+    expect(emitToUser).toHaveBeenCalledWith(7n, "notification:new", expect.objectContaining({
+      title: "Pembayaran berhasil",
+      reference_type: "order",
+      reference_id: "12",
+    }));
+    const message = JSON.parse(fetchSpy.mock.calls[0][1]!.body as string)[0];
+    expect(message).toMatchObject({
+      title: "Pembayaran berhasil",
+      data: { type: "payment", reference_type: "order", reference_id: "12" },
+    });
   });
 
   it("only marks the caller's own notification as read", async () => {

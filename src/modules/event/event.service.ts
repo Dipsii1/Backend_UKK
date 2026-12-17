@@ -9,6 +9,10 @@ export class EventService {
     return this.eventRepo.findAll(filters);
   }
 
+  async getFilterOptions() {
+    return this.eventRepo.findFilterOptions();
+  }
+
   async getEventById(id: bigint): Promise<EventDetail> {
     const event = await this.eventRepo.findById(id);
     if (!event) throw new NotFoundError("Event tidak ditemukan");

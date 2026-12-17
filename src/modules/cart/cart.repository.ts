@@ -3,6 +3,7 @@ import { prisma } from "../../lib/prisma.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import type { CartRules, VoucherSnapshot } from "./cart.types.js";
 import { toNumber } from "../../utils/currency.js";
+import { getOrderNotificationCopy } from "../notification/notification.copy.js";
 
 const MAX_SERIALIZATION_RETRIES = 3;
 // Order yang sudah punya transaksi Midtrans diberi waktu tambahan agar job sinkron Midtrans sempat mencatat pembayaran
@@ -93,7 +94,7 @@ export class CartRepository {
     });
   }
 
-  private async expirePendingOrders(tx: Prisma.TransactionClient, now: Date): Promise<void> {
+  private async expirePendingOrders(tx: Prisma.TransactionClient, now: Date) {
     const expiredOrders = await tx.orders.findMany({
       where: {
         status: "pending",
@@ -112,14 +113,29 @@ export class CartRepository {
       await lockTicketType(tx, ticketTypeId);
     }
 
+    const notifications: { userId: bigint; orderId: bigint; orderNumber: string }[] = [];
     for (const order of expiredOrders) {
-      await releasePendingOrder(tx, order, "expired", { expired_at: { lte: now } });
+      const released = await releasePendingOrder(tx, order, "expired", { expired_at: { lte: now } });
+      if (!released) continue;
+      const copy = getOrderNotificationCopy("expired", order.order_number);
+      await tx.notifications.create({
+        data: {
+          user_id: order.user_id,
+          title: copy.title,
+          message: copy.message,
+          type: copy.type,
+          reference_type: "order",
+          reference_id: order.id,
+        },
+      });
+      notifications.push({ userId: order.user_id, orderId: order.id, orderNumber: order.order_number });
     }
+    return notifications;
   }
 
   // Dipanggil job berkala agar stok order yang tidak dibayar kembali walau tidak ada aktivitas cart.
   async expireStaleOrders() {
-    await runSerializable((tx) => this.expirePendingOrders(tx, new Date()));
+    return runSerializable((tx) => this.expirePendingOrders(tx, new Date()));
   }
 
   async getCart(userId: bigint) {
@@ -155,7 +171,8 @@ export class CartRepository {
   async upsertItem(userId: bigint, ticketTypeId: bigint, quantity: number) {
     return runSerializable(async (tx) => {
       const now = new Date();
-      await this.expirePendingOrders(tx, now);
+      const expiredOrders = await this.expirePendingOrders(tx, now);
+      const withExpired = <T extends { reason: string }>(result: T) => ({ ...result, expiredOrders });
       await tx.ticket_locks.deleteMany({ where: { expires_at: { lte: now } } });
       await lockTicketType(tx, ticketTypeId);
 
@@ -164,10 +181,10 @@ export class CartRepository {
         include: { event: true },
       });
 
-      if (!ticket) return { reason: "not_found" as const };
-      if (!this.rules.isSellable(ticket, now)) return { reason: "unavailable" as const };
+      if (!ticket) return withExpired({ reason: "not_found" as const });
+      if (!this.rules.isSellable(ticket, now)) return withExpired({ reason: "unavailable" as const });
       // Tiket berkursi hanya lewat POST /seat-maps/:id/reservations agar kuota selalu terikat kursi.
-      if ((await tx.seats.count({ where: { ticket_type_id: ticketTypeId } })) > 0) return { reason: "seated" as const };
+      if ((await tx.seats.count({ where: { ticket_type_id: ticketTypeId } })) > 0) return withExpired({ reason: "seated" as const });
 
       const previousWaves = await tx.ticket_types.findMany({
         where: {
@@ -176,11 +193,11 @@ export class CartRepository {
         },
         select: { status: true, quota: true, sold: true, sale_end_at: true },
       });
-      if (!this.rules.isWaveOpen(previousWaves, now)) return { reason: "wave_locked" as const };
+      if (!this.rules.isWaveOpen(previousWaves, now)) return withExpired({ reason: "wave_locked" as const });
 
       const purchased = await purchasedQuantity(tx, userId, ticketTypeId);
       if (purchased + quantity > ticket.max_purchase) {
-        return { reason: "max_purchase" as const, maxPurchase: ticket.max_purchase };
+        return withExpired({ reason: "max_purchase" as const, maxPurchase: ticket.max_purchase });
       }
 
       const cart = await this.getOrCreateCart(tx, userId);
@@ -194,7 +211,7 @@ export class CartRepository {
       });
 
       if (ticket.sold + (reserved._sum.quantity ?? 0) + quantity > ticket.quota) {
-        return { reason: "sold_out" as const };
+        return withExpired({ reason: "sold_out" as const });
       }
 
       const unitPrice = toNumber(ticket.price);
@@ -232,7 +249,7 @@ export class CartRepository {
         },
         update: { quantity, expires_at: expiresAt },
       });
-      return { reason: "ok" as const, expiresAt };
+      return withExpired({ reason: "ok" as const, expiresAt });
     });
   }
 
@@ -258,7 +275,8 @@ export class CartRepository {
   async checkout(userId: bigint, voucherCode?: string) {
     return runSerializable(async (tx) => {
       const now = new Date();
-      await this.expirePendingOrders(tx, now);
+      const expiredOrders = await this.expirePendingOrders(tx, now);
+      const withExpired = <T extends { reason: string }>(result: T) => ({ ...result, expiredOrders });
       await tx.ticket_locks.deleteMany({ where: { expires_at: { lte: now } } });
       const cart = await tx.carts.findUnique({
         where: { user_id: userId },
@@ -273,10 +291,10 @@ export class CartRepository {
         },
       });
 
-      if (!cart || cart.items.length === 0) return { reason: "empty" as const };
+      if (!cart || cart.items.length === 0) return withExpired({ reason: "empty" as const });
 
       if (cart.seatReservations.some((reservation) => reservation.expires_at === null || reservation.expires_at <= now || reservation.seat.status !== "held")) {
-        return { reason: "lock_expired" as const };
+        return withExpired({ reason: "lock_expired" as const });
       }
 
       const activeLocks = new Map(
@@ -291,7 +309,7 @@ export class CartRepository {
 
         const lock = activeLocks.get(item.ticket_type_id.toString());
         if (!lock || lock.quantity !== item.quantity) {
-          return { reason: "lock_expired" as const };
+          return withExpired({ reason: "lock_expired" as const });
         }
 
         const ticket = await tx.ticket_types.findUnique({
@@ -299,12 +317,12 @@ export class CartRepository {
           include: { event: true },
         });
         if (!ticket || !this.rules.isSellable(ticket, now) || ticket.sold + item.quantity > ticket.quota) {
-          return { reason: "unavailable" as const };
+          return withExpired({ reason: "unavailable" as const });
         }
 
         const purchased = await purchasedQuantity(tx, userId, item.ticket_type_id);
         if (purchased + item.quantity > ticket.max_purchase) {
-          return { reason: "max_purchase" as const, maxPurchase: ticket.max_purchase };
+          return withExpired({ reason: "max_purchase" as const, maxPurchase: ticket.max_purchase });
         }
       }
 
@@ -316,13 +334,13 @@ export class CartRepository {
         );
 
         const found = await tx.vouchers.findUnique({ where: { code: voucherCode } });
-        if (!found) return { reason: "invalid_voucher" as const };
+        if (!found) return withExpired({ reason: "invalid_voucher" as const });
         // Voucher organizer hanya berlaku bila semua tiket di keranjang dari event (dan kelas tiket) voucher itu.
         if (found.event_id !== null && items.some((item) => item.ticketType.event_id !== found.event_id)) {
-          return { reason: "invalid_voucher" as const };
+          return withExpired({ reason: "invalid_voucher" as const });
         }
         if (found.ticket_type_id !== null && items.some((item) => item.ticket_type_id !== found.ticket_type_id)) {
-          return { reason: "invalid_voucher" as const };
+          return withExpired({ reason: "invalid_voucher" as const });
         }
 
         const snapshot = {
@@ -341,7 +359,7 @@ export class CartRepository {
         ]);
 
         if (!this.rules.isVoucherUsable(snapshot, { total, byUser }, now)) {
-          return { reason: "invalid_voucher" as const };
+          return withExpired({ reason: "invalid_voucher" as const });
         }
 
         voucher = snapshot;
@@ -406,7 +424,18 @@ export class CartRepository {
 
       await tx.cart_items.deleteMany({ where: { cart_id: cart.id } });
       await tx.ticket_locks.deleteMany({ where: { cart_id: cart.id } });
-      return { reason: "ok" as const, order };
+      const copy = getOrderNotificationCopy("created", order.order_number);
+      await tx.notifications.create({
+        data: {
+          user_id: userId,
+          title: copy.title,
+          message: copy.message,
+          type: copy.type,
+          reference_type: "order",
+          reference_id: order.id,
+        },
+      });
+      return withExpired({ reason: "ok" as const, order });
     });
   }
 }

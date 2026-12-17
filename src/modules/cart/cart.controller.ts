@@ -4,8 +4,11 @@ import { CartService, cartRules } from "./cart.service.js";
 import { sendSuccess } from "../../utils/api-response.js";
 import { asyncHandler } from "../../utils/async-handler.js";
 import { formatRupiah } from "../../utils/currency.js";
+import { NotificationRepository } from "../notification/notification.repository.js";
+import { NotificationService } from "../notification/notification.service.js";
 
-const cartService = new CartService(new CartRepository(cartRules));
+const notificationService = new NotificationService(new NotificationRepository());
+const cartService = new CartService(new CartRepository(cartRules), notificationService);
 
 export class CartController {
   static get = asyncHandler(async (req: Request, res: Response) => {

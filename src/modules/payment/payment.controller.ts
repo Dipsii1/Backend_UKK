@@ -3,8 +3,11 @@ import { PaymentRepository } from "./payment.repository.js";
 import { PaymentService, paymentRules } from "./payment.service.js";
 import { sendSuccess } from "../../utils/api-response.js";
 import { asyncHandler } from "../../utils/async-handler.js";
+import { NotificationRepository } from "../notification/notification.repository.js";
+import { NotificationService } from "../notification/notification.service.js";
 
-const paymentService = new PaymentService(new PaymentRepository(paymentRules));
+const notificationService = new NotificationService(new NotificationRepository());
+const paymentService = new PaymentService(new PaymentRepository(paymentRules), undefined, notificationService);
 
 export class PaymentController {
   static create = asyncHandler(async (req: Request, res: Response) => {

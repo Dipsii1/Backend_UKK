@@ -4,6 +4,7 @@ import { Prisma } from "../../generated/prisma/client.js";
 import { lockTicketType, releasePendingOrder, runSerializable } from "../cart/cart.repository.js";
 import type { ChargeResult, PaymentMethod } from "../../utils/midtrans.js";
 import type { MidtransNotification, NotificationResult, PaymentRules, PaymentTarget } from "./payment.types.js";
+import { getOrderNotificationCopy } from "../notification/notification.copy.js";
 
 const lockOrder = (tx: Prisma.TransactionClient, orderId: bigint) =>
   tx.$queryRaw(Prisma.sql`SELECT "id" FROM "orders" WHERE "id" = ${orderId} FOR UPDATE`);
@@ -148,6 +149,17 @@ export class PaymentRepository {
               new_data: { status: order.status, late_settlement: true, needs_refund: true },
             },
           });
+          const copy = getOrderNotificationCopy("paid", order.order_number, true);
+          await tx.notifications.create({
+            data: {
+              user_id: order.user_id,
+              title: copy.title,
+              message: copy.message,
+              type: copy.type,
+              reference_type: "order",
+              reference_id: order.id,
+            },
+          });
           return "late_settlement";
         }
 
@@ -201,6 +213,19 @@ export class PaymentRepository {
             record_id: order.id,
             old_data: { status: "paid" },
             new_data: { status: "refunded" },
+          },
+        });
+      }
+      if (target.order !== "pending") {
+        const copy = getOrderNotificationCopy(target.order, order.order_number);
+        await tx.notifications.create({
+          data: {
+            user_id: order.user_id,
+            title: copy.title,
+            message: copy.message,
+            type: copy.type,
+            reference_type: "order",
+            reference_id: order.id,
           },
         });
       }

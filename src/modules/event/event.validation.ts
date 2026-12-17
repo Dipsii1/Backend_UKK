@@ -6,6 +6,7 @@ export const eventQuerySchema = z
     limit: z.coerce.number().int().min(1).max(100).default(10),
     search: z.string().trim().max(255).optional(),
     location: z.string().trim().max(255).optional(),
+    upcoming: z.enum(["true", "false"]).optional().transform((value) => value === "true"),
     date: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal harus YYYY-MM-DD")
@@ -22,6 +23,7 @@ export const eventQuerySchema = z
     limit: data.limit,
     search: data.search,
     location: data.location,
+    upcoming: data.upcoming,
     date: data.date,
     category: data.category,
     min_price: data.minPrice ?? data.min_price ?? undefined,

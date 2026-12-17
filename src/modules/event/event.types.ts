@@ -7,6 +7,12 @@ export type EventQuery = {
   category?: string;
   min_price?: number;
   max_price?: number;
+  upcoming?: boolean;
+};
+
+export type EventFilterOptions = {
+  categories: { id: bigint; public_id: string; name: string; slug: string }[];
+  cities: string[];
 };
 
 export type TicketTypeOutput = {

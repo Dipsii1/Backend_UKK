@@ -1,0 +1,14 @@
+services:
+  api:
+    build: .
+    ports:
+      # Ikuti PORT di .env (default 5000)
+      - "${PORT:-5000}:${PORT:-5000}"
+    env_file:
+      - .env
+    environment:
+      # .env lokal memakai development; container dijalankan sebagai production
+      NODE_ENV: production
+      # Samakan port aplikasi dengan mapping ports di atas
+      PORT: "${PORT:-5000}"
+    restart: unless-stopped

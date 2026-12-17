@@ -167,6 +167,30 @@ const idParam = {
 };
 
 export const eventPaths = {
+  "/events/filters": {
+    get: {
+      tags: ["Events"],
+      summary: "Ambil pilihan filter event mendatang",
+      description: "Mengembalikan kategori dan kota yang memiliki event published yang belum selesai.",
+      responses: {
+        "200": {
+          description: "Pilihan filter event berhasil diambil.",
+          content: {
+            "application/json": {
+              schema: apiResponse({
+                type: "object",
+                properties: {
+                  categories: { type: "array", items: { type: "object", properties: { id: { type: "string" }, public_id: { type: "string" }, name: { type: "string" }, slug: { type: "string" } } } },
+                  cities: { type: "array", items: { type: "string" } },
+                },
+              }),
+            },
+          },
+        },
+        "500": errorResponse("INTERNAL_ERROR", "Kesalahan server internal", 500),
+      },
+    },
+  },
   "/events": {
     get: {
       tags: ["Events"],
@@ -210,6 +234,12 @@ export const eventPaths = {
           in: "query",
           description: "Filter berdasarkan slug atau nama kategori (case insensitive)",
           schema: { type: "string", example: "musik" },
+        },
+        {
+          name: "upcoming",
+          in: "query",
+          description: "Jika true, hanya event yang jam mulainya belum lewat",
+          schema: { type: "boolean", example: true },
         },
         {
           name: "minPrice",

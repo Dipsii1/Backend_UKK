@@ -1,8 +1,10 @@
 import { NotificationRepository } from "./notification.repository.js";
 import { NotFoundError } from "../../utils/app-error.js";
 import { sendExpoPush } from "../../utils/expo-push.js";
-import { emitToAll, emitToRole } from "../../lib/socket.js";
+import { emitToAll, emitToRole, emitToUser } from "../../lib/socket.js";
 import type { BroadcastInput } from "./notification.types.js";
+import { getOrderNotificationCopy } from "./notification.copy.js";
+import type { OrderNotificationStatus } from "./notification.types.js";
 
 export class NotificationService {
   constructor(private readonly notificationRepo: NotificationRepository = new NotificationRepository()) {}
@@ -26,6 +28,35 @@ export class NotificationService {
   async removePushToken(userId: bigint, token: string) {
     const removed = await this.notificationRepo.deletePushToken(userId, token);
     if (removed === 0) throw new NotFoundError("Push token tidak ditemukan");
+  }
+
+  async dispatchOrderStatus(
+    userId: bigint,
+    orderId: bigint,
+    orderNumber: string,
+    status: OrderNotificationStatus,
+    lateSettlement = false,
+  ) {
+    const copy = getOrderNotificationCopy(status, orderNumber, lateSettlement);
+    emitToUser(userId, "notification:new", {
+      title: copy.title,
+      message: copy.message,
+      type: copy.type,
+      reference_type: "order",
+      reference_id: orderId.toString(),
+    });
+
+    const tokens = await this.notificationRepo.findPushTokens([userId]);
+    const push = await sendExpoPush(tokens, {
+      title: copy.title,
+      body: copy.message,
+      data: { type: copy.type, reference_type: "order", reference_id: orderId.toString() },
+    });
+    if (push.invalidTokens.length > 0) await this.notificationRepo.deletePushTokens(push.invalidTokens);
+  }
+
+  async dispatchOrderCreated(userId: bigint, orderId: bigint, orderNumber: string) {
+    await this.dispatchOrderStatus(userId, orderId, orderNumber, "created");
   }
 
   async broadcast(adminId: bigint, input: BroadcastInput) {
